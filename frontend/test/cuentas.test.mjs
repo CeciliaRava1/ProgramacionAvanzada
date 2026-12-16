@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { darDeBajaCuenta, esCuentaGestionada, listarCuentas, modificarCuenta } from '../src/administracion/cuentas.ts';
 import { obtenerErroresDeDatosDeCuenta } from '../src/registro/registro-de-usuario.ts';
 
-const alumno = { id: 1, nombre: 'Ana', apellido: 'Pérez', correo: 'ana@example.test', activa: true };
+const alumno = { id: 1, nombre: 'Ana', apellido: 'Pérez', correo: 'ana@example.test', activa: true, dni: '12345678', fechaDeNacimiento: '1990-05-10', entrenador: null };
 const entrenador = { id: 2, nombre: 'Leo', apellido: 'Gómez', correo: 'leo@example.test', activa: false, horario: ['manana', 'noche'] };
-const entrada = { nombre: 'Ana', apellido: 'Pérez', correo: 'ana@example.test' };
+const entrada = { nombre: 'Ana', apellido: 'Pérez', correo: 'ana@example.test', dni: '12345678', fechaDeNacimiento: '1990-05-10' };
 
 test('lista alumnos y entrenadores con la sesión, incluidas las cuentas dadas de baja', async (t) => {
   const simulacion = t.mock.method(globalThis, 'fetch', async () => Response.json([alumno, { ...alumno, id: 3, activa: false }]));
@@ -37,6 +37,11 @@ test('valida la forma de cada cuenta según su tipo y rechaza datos privados', (
     [{ ...alumno, active: true }, 'alumnos'], [{ ...alumno, firstName: 'Ana' }, 'alumnos'], [null, 'alumnos'], [[], 'alumnos'],
   ];
   for (const [valor, tipo] of invalidas) assert.equal(esCuentaGestionada(valor, tipo), false, JSON.stringify(valor));
+  assert.equal(esCuentaGestionada({ ...alumno, entrenador: { id: 2, nombre: 'Leo', apellido: 'Gómez' } }, 'alumnos'), true);
+  assert.equal(esCuentaGestionada({ ...alumno, entrenador: { id: 2, nombre: 'Leo' } }, 'alumnos'), false);
+  assert.equal(esCuentaGestionada({ ...alumno, entrenador: undefined }, 'alumnos'), false);
+  assert.equal(esCuentaGestionada({ ...alumno, dni: 12345678 }, 'alumnos'), false);
+  assert.equal(esCuentaGestionada({ id: 1, nombre: 'Ana', apellido: 'Pérez', correo: 'ana@example.test', activa: true, entrenador: null }, 'alumnos'), true);
 });
 
 test('el listado rechaza respuestas inválidas y distingue sesión, permisos y fallos', async (t) => {
@@ -54,7 +59,7 @@ test('el listado rechaza respuestas inválidas y distingue sesión, permisos y f
   await assert.rejects(listarCuentas('alumnos', t.signal), /Revisá la conexión/);
 });
 
-test('modificar un alumno envía solo nombre, apellido y correo', async (t) => {
+test('modificar un alumno envía solo nombre, apellido, correo, DNI y fecha de nacimiento', async (t) => {
   const simulacion = t.mock.method(globalThis, 'fetch', async () => Response.json({ ...alumno, nombre: 'Ana María' }));
   const guardada = await modificarCuenta('alumnos', 1, { ...entrada, nombre: 'Ana María', horario: ['manana'] }, t.signal);
   assert.equal(guardada.nombre, 'Ana María');
@@ -62,7 +67,7 @@ test('modificar un alumno envía solo nombre, apellido y correo', async (t) => {
   assert.equal(url, 'http://127.0.0.1:3000/usuarios/administrador/alumnos/1');
   assert.equal(opciones.method, 'PUT');
   assert.equal(opciones.credentials, 'include');
-  assert.deepEqual(JSON.parse(opciones.body), { nombre: 'Ana María', apellido: 'Pérez', correo: 'ana@example.test' });
+  assert.deepEqual(JSON.parse(opciones.body), { nombre: 'Ana María', apellido: 'Pérez', correo: 'ana@example.test', dni: '12345678', fechaDeNacimiento: '1990-05-10' });
 });
 
 test('modificar un entrenador envía el horario en orden y lo comprueba en la respuesta', async (t) => {
@@ -114,7 +119,7 @@ test('dar de baja usa DELETE sobre la cuenta y espera 204', async (t) => {
 });
 
 test('la validación compartida revisa nombre, correo y horario', () => {
-  assert.deepEqual(obtenerErroresDeDatosDeCuenta(entrada), {});
-  assert.deepEqual(Object.keys(obtenerErroresDeDatosDeCuenta({ nombre: ' ', apellido: 'a'.repeat(101), correo: 'x', horario: ['madrugada'] })),
-    ['nombre', 'apellido', 'correo', 'horario']);
+  assert.deepEqual(obtenerErroresDeDatosDeCuenta(entrada, '2026-12-16'), {});
+  assert.deepEqual(Object.keys(obtenerErroresDeDatosDeCuenta({ nombre: ' ', apellido: 'a'.repeat(101), correo: 'x', dni: '1', fechaDeNacimiento: '', horario: ['madrugada'] }, '2026-12-16')),
+    ['nombre', 'apellido', 'correo', 'dni', 'fechaDeNacimiento', 'horario']);
 });

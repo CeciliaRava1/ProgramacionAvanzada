@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cerrarSesion, iniciarSesion, obtenerSesion } from '../src/autenticacion/sesion.ts';
 
-const usuario = { id: 1, nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', rol: 'alumno' };
+const usuario = { id: 1, nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', rol: 'alumno', debeCambiarContrasena: false };
 
 test('recupera la sesión con cookies y distingue la ausencia de sesión de un fallo', async (t) => {
   const simulacion = t.mock.method(globalThis, 'fetch', async () => Response.json(usuario));
@@ -37,6 +37,15 @@ test('acepta los tres roles y rechaza identidades incompletas, roles desconocido
     assert.equal((await obtenerSesion(t.signal)).rol, rol);
   }
   for (const cuerpo of [null, {}, { ...usuario, id: '1' }, { ...usuario, rol: 'otro' }, { ...usuario, rol: 'student' }, { ...usuario, contrasena: 'secreto' }, { ...usuario, hashDeContrasena: 'hash' }]) {
+    t.mock.method(globalThis, 'fetch', async () => Response.json(cuerpo));
+    await assert.rejects(obtenerSesion(t.signal), /no es válida/);
+  }
+});
+
+test('la sesión informa si debe cambiar la contraseña inicial y exige que sea booleano', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ...usuario, debeCambiarContrasena: true }));
+  assert.equal((await iniciarSesion(usuario.correo, 'Clave123', t.signal)).debeCambiarContrasena, true);
+  for (const cuerpo of [{ ...usuario, debeCambiarContrasena: 'sí' }, { ...usuario, debeCambiarContrasena: undefined }, { ...usuario, debeCambiarContrasena: undefined, sinFlag: true }]) {
     t.mock.method(globalThis, 'fetch', async () => Response.json(cuerpo));
     await assert.rejects(obtenerSesion(t.signal), /no es válida/);
   }

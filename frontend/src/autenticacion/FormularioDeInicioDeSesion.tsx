@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { iniciarSesion, type UsuarioDeSesion } from './sesion.ts';
 import { CampoContrasena } from '../interfaz/CampoContrasena.tsx';
+import { Aviso } from '../interfaz/Aviso.tsx';
 
 /** Conserva la contraseña solo durante el envío; la sesión la administra el backend. */
 export function FormularioDeInicioDeSesion({ alIniciarSesion }: {
@@ -54,7 +55,10 @@ export function FormularioDeInicioDeSesion({ alIniciarSesion }: {
   return (
     <section aria-labelledby="titulo-de-inicio-de-sesion">
       <h1 id="titulo-de-inicio-de-sesion">Iniciar sesión</h1>
-      <form className="mt-6" onSubmit={enviar} aria-busy={enviando}>
+      <Aviso titulo="¿Es tu primer ingreso?">
+        <p>Tu usuario es tu correo y tu contraseña es tu DNI, sin puntos. Al entrar vas a elegir una contraseña nueva.</p>
+      </Aviso>
+      <form className="mt-6" onSubmit={enviar} noValidate aria-busy={enviando}>
         <fieldset disabled={enviando} className="form-fields">
           <legend className="sr-only">Datos de acceso</legend>
           <div>
@@ -78,13 +82,15 @@ export function FormularioDeInicioDeSesion({ alIniciarSesion }: {
               autocompletado="current-password"
               valor={contrasena}
               alCambiar={setContrasena}
+              invalido={Boolean(mensaje)}
+              descritoPor={mensaje ? 'inicio-error' : undefined}
             />
           </div>
           <button type="submit" className="primary w-full">{enviando ? 'Ingresando…' : 'Iniciar sesión'}</button>
         </fieldset>
       </form>
+      <p id="inicio-error" className="mt-4 text-sm text-danger empty:mt-0" role="alert">{mensaje}</p>
       <p className="mt-4 text-sm"><a className="enlace-de-acceso" href="#/recuperar">¿Olvidaste tu contraseña?</a></p>
-      <p className="mt-4 text-sm text-danger empty:mt-0" role="alert">{mensaje}</p>
     </section>
   );
 }

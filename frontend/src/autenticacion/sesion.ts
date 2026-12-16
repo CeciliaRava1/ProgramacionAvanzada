@@ -6,6 +6,8 @@ export interface UsuarioDeSesion {
   apellido: string;
   correo: string;
   rol: RolDeUsuario;
+  /** Mientras es true el backend rechaza el resto de los endpoints: solo se puede cambiar la contraseña. */
+  debeCambiarContrasena: boolean;
 }
 
 const ROLES: readonly RolDeUsuario[] = ['alumno', 'entrenador', 'administrador'];
@@ -32,10 +34,18 @@ async function leerUsuario(respuesta: Response): Promise<UsuarioDeSesion> {
       !('apellido' in cuerpo) || typeof cuerpo.apellido !== 'string' ||
       !('correo' in cuerpo) || typeof cuerpo.correo !== 'string' ||
       !('rol' in cuerpo) || !ROLES.includes(cuerpo.rol as RolDeUsuario) ||
+      !('debeCambiarContrasena' in cuerpo) || typeof cuerpo.debeCambiarContrasena !== 'boolean' ||
       'contrasena' in cuerpo || 'hashDeContrasena' in cuerpo) {
     throw new Error('La respuesta de sesión no es válida.');
   }
-  return { id: cuerpo.id as number, nombre: cuerpo.nombre, apellido: cuerpo.apellido, correo: cuerpo.correo, rol: cuerpo.rol as RolDeUsuario };
+  return {
+    id: cuerpo.id as number,
+    nombre: cuerpo.nombre,
+    apellido: cuerpo.apellido,
+    correo: cuerpo.correo,
+    rol: cuerpo.rol as RolDeUsuario,
+    debeCambiarContrasena: cuerpo.debeCambiarContrasena,
+  };
 }
 
 export async function obtenerSesion(senal: AbortSignal): Promise<UsuarioDeSesion | null> {
@@ -47,7 +57,7 @@ export async function obtenerSesion(senal: AbortSignal): Promise<UsuarioDeSesion
 
 export async function iniciarSesion(correo: string, contrasena: string, senal: AbortSignal): Promise<UsuarioDeSesion> {
   const respuesta = await pedirSesion('POST', senal, { correo, contrasena });
-  if (respuesta.status === 401) throw new Error('Correo o contraseña incorrectos');
+  if (respuesta.status === 401) throw new Error('Correo o contraseña incorrectos. Si es tu primer ingreso, la contraseña es tu DNI, sin puntos.');
   if (respuesta.status === 429) throw new Error('Demasiados intentos. Esperá un minuto antes de volver a intentar.');
   if (respuesta.status === 400) throw new Error('Revisá el correo y la contraseña ingresados.');
   if (respuesta.status !== 200) throw new Error('No se pudo iniciar sesión. Intentá nuevamente.');

@@ -3,17 +3,27 @@ import { esListaDeTurnosValida, ordenarTurnos, type Turno } from '../entrenadore
 
 export type TipoDeCuenta = 'alumnos' | 'entrenadores';
 
-/** Cuenta tal como la lista el administrador; solo los entrenadores tienen horario. */
+/** Entrenador que atiende a un alumno; el listado de alumnos lo incluye (null si no tiene). */
+export interface EntrenadorDeAlumno {
+  id: number;
+  nombre: string;
+  apellido: string;
+}
+
+/** Cuenta tal como la lista el administrador; solo los entrenadores tienen horario y solo los alumnos, entrenador. */
 export interface CuentaGestionada {
   id: number;
   nombre: string;
   apellido: string;
   correo: string;
   activa: boolean;
+  dni?: string;
+  fechaDeNacimiento?: string;
   horario?: Turno[];
+  entrenador?: EntrenadorDeAlumno | null;
 }
 
-export type ErroresDeCampoDeCuenta = Partial<Record<'nombre' | 'apellido' | 'correo' | 'horario', string>>;
+export type ErroresDeCampoDeCuenta = Partial<Record<'nombre' | 'apellido' | 'correo' | 'dni' | 'fechaDeNacimiento' | 'horario', string>>;
 
 export class ErrorDeCuenta extends Error {
   readonly estado: number;
@@ -34,18 +44,34 @@ function respuestaInvalida(): never {
   throw new ErrorDeCuenta('No se pudo confirmar el resultado: la respuesta del servidor no es válida.');
 }
 
+function esNombreValido(valor: unknown): valor is string {
+  return typeof valor === 'string' && [...valor.trim()].length > 0 && [...valor].length <= 100;
+}
+
+function esEntrenadorDeAlumno(valor: unknown): valor is EntrenadorDeAlumno | null {
+  if (valor === null) return true;
+  if (typeof valor !== 'object' || Array.isArray(valor)) return false;
+  const entrenador = valor as Record<string, unknown>;
+  return Object.keys(entrenador).length === 3 && ['id', 'nombre', 'apellido'].every((clave) => Object.hasOwn(entrenador, clave)) &&
+    esIdentificador(entrenador.id) && esNombreValido(entrenador.nombre) && esNombreValido(entrenador.apellido);
+}
+
 /** Acepta solo los campos esperados para cada tipo de cuenta; nunca contraseñas ni datos internos. */
 export function esCuentaGestionada(valor: unknown, tipo: TipoDeCuenta): valor is CuentaGestionada {
   if (typeof valor !== 'object' || valor === null || Array.isArray(valor)) return false;
   const cuenta = valor as Record<string, unknown>;
-  const claves = ['id', 'nombre', 'apellido', 'correo', 'activa', ...(tipo === 'entrenadores' ? ['horario'] : [])];
-  return Object.keys(cuenta).length === claves.length && claves.every((clave) => Object.hasOwn(cuenta, clave)) &&
+  const claves = ['id', 'nombre', 'apellido', 'correo', 'activa', ...(tipo === 'entrenadores' ? ['horario'] : ['entrenador'])];
+  const permitidas = [...claves, 'dni', 'fechaDeNacimiento'];
+  return Object.keys(cuenta).every((clave) => permitidas.includes(clave)) &&
+    claves.every((clave) => Object.hasOwn(cuenta, clave)) &&
     esIdentificador(cuenta.id) &&
-    typeof cuenta.nombre === 'string' && [...cuenta.nombre.trim()].length > 0 && [...cuenta.nombre].length <= 100 &&
-    typeof cuenta.apellido === 'string' && [...cuenta.apellido.trim()].length > 0 && [...cuenta.apellido].length <= 100 &&
+    esNombreValido(cuenta.nombre) &&
+    esNombreValido(cuenta.apellido) &&
     typeof cuenta.correo === 'string' && cuenta.correo.length > 0 && [...cuenta.correo].length <= 254 &&
     typeof cuenta.activa === 'boolean' &&
-    (tipo === 'alumnos' || esListaDeTurnosValida(cuenta.horario));
+    (cuenta.dni === undefined || typeof cuenta.dni === 'string') &&
+    (cuenta.fechaDeNacimiento === undefined || typeof cuenta.fechaDeNacimiento === 'string') &&
+    (tipo === 'alumnos' ? esEntrenadorDeAlumno(cuenta.entrenador) : esListaDeTurnosValida(cuenta.horario));
 }
 
 /** Centraliza cookies y mensajes de error; nunca muestra textos internos del servidor. */
@@ -69,7 +95,7 @@ async function pedir(
       const error: unknown = await respuesta.json().catch(() => null);
       if (typeof error === 'object' && error !== null && 'erroresDeCampo' in error &&
           typeof error.erroresDeCampo === 'object' && error.erroresDeCampo !== null) {
-        for (const campo of ['nombre', 'apellido', 'correo', 'horario'] as const) {
+        for (const campo of ['nombre', 'apellido', 'correo', 'dni', 'fechaDeNacimiento', 'horario'] as const) {
           const mensaje = (error.erroresDeCampo as Record<string, unknown>)[campo];
           if (typeof mensaje === 'string') erroresDeCampo[campo] = mensaje;
         }
@@ -105,6 +131,8 @@ export async function modificarCuenta(
     nombre: entrada.nombre,
     apellido: entrada.apellido,
     correo: entrada.correo,
+    dni: entrada.dni,
+    fechaDeNacimiento: entrada.fechaDeNacimiento,
     ...(tipo === 'entrenadores' && entrada.horario !== undefined ? { horario: ordenarTurnos(entrada.horario) } : {}),
   });
   if (!esCuentaGestionada(cuerpo, tipo) || cuerpo.id !== id) return respuestaInvalida();

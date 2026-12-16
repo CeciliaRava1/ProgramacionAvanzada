@@ -1,17 +1,32 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ErrorDeCuenta, modificarCuenta, type CuentaGestionada, type ErroresDeCampoDeCuenta, type TipoDeCuenta } from './cuentas.ts';
 import { obtenerErroresDeDatosDeCuenta } from '../registro/registro-de-usuario.ts';
+import { fechaDeHoy } from '../registro/datos-personales.ts';
+import { CampoDeFecha } from '../interfaz/CampoDeFecha.tsx';
 import { SelectorDeTurnos } from '../entrenadores/SelectorDeTurnos.tsx';
 import type { Turno } from '../entrenadores/turnos.ts';
 import { Icono } from '../interfaz/Icono.tsx';
+import { Aviso } from '../interfaz/Aviso.tsx';
+import { datosFaltantesDeLaCuenta, textoDeDatosFaltantes } from './datos-faltantes-de-cuentas.ts';
 
 const camposDeTexto = [
   { nombre: 'nombre', etiqueta: 'Nombre', tipo: 'text' },
   { nombre: 'apellido', etiqueta: 'Apellido', tipo: 'text' },
   { nombre: 'correo', etiqueta: 'Correo electrónico', tipo: 'email' },
+  { nombre: 'dni', etiqueta: 'DNI', tipo: 'text' },
+  { nombre: 'fechaDeNacimiento', etiqueta: 'Fecha de nacimiento', tipo: 'fecha' },
 ] as const;
 
-/** Edita nombre, apellido, correo y, en entrenadores, el horario; la contraseña no se toca desde acá. */
+interface DatosDelFormulario {
+  nombre: string;
+  apellido: string;
+  correo: string;
+  dni: string;
+  fechaDeNacimiento: string;
+  horario: Turno[];
+}
+
+/** Edita nombre, apellido, correo, DNI, fecha de nacimiento y, en entrenadores, el horario; la contraseña no se toca desde acá. */
 export function FormularioDeEdicionDeCuenta({ tipo, cuenta, alGuardar, alCancelar }: {
   tipo: TipoDeCuenta;
   cuenta: CuentaGestionada;
@@ -19,10 +34,13 @@ export function FormularioDeEdicionDeCuenta({ tipo, cuenta, alGuardar, alCancela
   alCancelar: () => void;
 }) {
   const esEntrenador = tipo === 'entrenadores';
-  const [formulario, setFormulario] = useState<{ nombre: string; apellido: string; correo: string; horario: Turno[] }>({
+  const hoy = fechaDeHoy();
+  const [formulario, setFormulario] = useState<DatosDelFormulario>({
     nombre: cuenta.nombre,
     apellido: cuenta.apellido,
     correo: cuenta.correo,
+    dni: cuenta.dni ?? '',
+    fechaDeNacimiento: cuenta.fechaDeNacimiento ?? '',
     horario: cuenta.horario ?? [],
   });
   const [guardando, setGuardando] = useState(false);
@@ -44,7 +62,7 @@ export function FormularioDeEdicionDeCuenta({ tipo, cuenta, alGuardar, alCancela
     }
 
     const datos = esEntrenador ? formulario : { ...formulario, horario: undefined };
-    const errores = obtenerErroresDeDatosDeCuenta(datos);
+    const errores = obtenerErroresDeDatosDeCuenta(datos, hoy);
     setErroresDeCampo(errores);
     setMensaje('');
 
@@ -89,23 +107,40 @@ export function FormularioDeEdicionDeCuenta({ tipo, cuenta, alGuardar, alCancela
       {esEntrenador ? 'Entrenadores' : 'Alumnos'}
     </button>
     <h1 id="page-title" tabIndex={-1}>{esEntrenador ? 'Editar entrenador' : 'Editar alumno'}</h1>
+    {datosFaltantesDeLaCuenta(cuenta).length > 0 &&
+      <div className="mt-6">
+        <Aviso tono="atencion" titulo={textoDeDatosFaltantes(datosFaltantesDeLaCuenta(cuenta))}>
+          <p>Completalos abajo. El DNI es la contraseña del primer ingreso: sin él, la persona no puede entrar por primera vez.</p>
+        </Aviso>
+      </div>}
     <form className="mt-6 edit-form" onSubmit={enviar} noValidate aria-busy={guardando}>
       <fieldset className="form-fields" disabled={guardando}>
         <legend className="sr-only">Datos de la cuenta</legend>
         {camposDeTexto.map((campo) => <div className="campo-de-formulario min-w-0" key={campo.nombre}>
           <label htmlFor={`edicion-${campo.nombre}`}>{campo.etiqueta}</label>
-          <input
-            className="field"
-            id={`edicion-${campo.nombre}`}
-            name={campo.nombre}
-            type={campo.tipo}
-            autoComplete="off"
-            required
-            value={formulario[campo.nombre]}
-            onChange={(evento) => setFormulario((actual) => ({ ...actual, [campo.nombre]: evento.target.value }))}
-            aria-invalid={Boolean(erroresDeCampo[campo.nombre])}
-            aria-describedby={erroresDeCampo[campo.nombre] ? `edicion-error-${campo.nombre}` : undefined}
-          />
+          {campo.tipo === 'fecha'
+            ? <CampoDeFecha
+              id={`edicion-${campo.nombre}`}
+              nombre={campo.nombre}
+              valor={formulario[campo.nombre]}
+              alCambiar={(valor) => setFormulario((actual) => ({ ...actual, [campo.nombre]: valor }))}
+              invalido={Boolean(erroresDeCampo[campo.nombre])}
+              descritoPor={erroresDeCampo[campo.nombre] ? `edicion-error-${campo.nombre}` : undefined}
+            />
+            : <input
+              className="field"
+              id={`edicion-${campo.nombre}`}
+              name={campo.nombre}
+              type={campo.tipo}
+              autoComplete="off"
+              inputMode={campo.nombre === 'dni' ? 'numeric' : undefined}
+              maxLength={campo.nombre === 'dni' ? 8 : undefined}
+              required
+              value={formulario[campo.nombre]}
+              onChange={(evento) => setFormulario((actual) => ({ ...actual, [campo.nombre]: evento.target.value }))}
+              aria-invalid={Boolean(erroresDeCampo[campo.nombre])}
+              aria-describedby={erroresDeCampo[campo.nombre] ? `edicion-error-${campo.nombre}` : undefined}
+            />}
           {erroresDeCampo[campo.nombre] && <p className="field-error" id={`edicion-error-${campo.nombre}`}>{erroresDeCampo[campo.nombre]}</p>}
         </div>)}
         {esEntrenador &&

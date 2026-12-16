@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { comprobarSaludDelBackend } from './salud.ts';
 import { FormularioDeInicioDeSesion } from './autenticacion/FormularioDeInicioDeSesion.tsx';
 import { PantallaDeSesion } from './autenticacion/PantallaDeSesion.tsx';
+import { PantallaDePrimerIngreso } from './autenticacion/PantallaDePrimerIngreso.tsx';
 import { PantallaDePedirRecuperacion } from './autenticacion/PantallaDePedirRecuperacion.tsx';
 import { PantallaDeRestablecer } from './autenticacion/PantallaDeRestablecer.tsx';
 import { interpretarRutaDeAcceso, type RutaDeAcceso } from './autenticacion/recuperacion.ts';
@@ -95,13 +96,19 @@ export default function App() {
   }, [usuario?.id, intentoDeSesion]);
 
   return <div className="escenario-de-la-app">
-    {estadoDeSesion === 'lista' && usuario ? <PantallaDeSesion usuario={usuario} estadoDelBackend={estado} tema={tema} preferenciaGuardada={preferenciaGuardada} alCambiarTema={cambiarTema} alCerrarSesion={() => setUsuario(null)} /> :
+    {estadoDeSesion === 'lista' && usuario && !usuario.debeCambiarContrasena ? <PantallaDeSesion usuario={usuario} estadoDelBackend={estado} tema={tema} preferenciaGuardada={preferenciaGuardada} alCambiarTema={cambiarTema} alCerrarSesion={() => setUsuario(null)} /> :
       <div className="armazon-de-la-app"><header className="barra-superior"><span className="marca">Gym<span>Helper</span></span></header><main className="escenario-de-acceso"><div className="acceso">
         {estadoDeSesion === 'cargando' && <p role="status" className="muted">Comprobando sesión…</p>}
         {estadoDeSesion === 'error' && <div><p role="alert" className="text-danger">No se pudo consultar tu sesión. Revisá la conexión.</p><button type="button" className="primary" onClick={() => setIntentoDeSesion(valor => valor + 1)}>Reintentar</button></div>}
-        {estadoDeSesion === 'lista' && rutaDeAcceso.pantalla === 'inicio' && <FormularioDeInicioDeSesion alIniciarSesion={(actual) => { history.replaceState(null, '', location.pathname); setUsuario(actual); }} />}
-        {estadoDeSesion === 'lista' && rutaDeAcceso.pantalla === 'recuperar' && <PantallaDePedirRecuperacion />}
-        {estadoDeSesion === 'lista' && rutaDeAcceso.pantalla === 'restablecer' &&
+        {estadoDeSesion === 'lista' && usuario &&
+          <PantallaDePrimerIngreso
+            usuario={usuario}
+            alCambiarContrasena={() => setUsuario((actual) => actual && { ...actual, debeCambiarContrasena: false })}
+            alCerrarSesion={() => setUsuario(null)}
+          />}
+        {estadoDeSesion === 'lista' && !usuario && rutaDeAcceso.pantalla === 'inicio' && <FormularioDeInicioDeSesion alIniciarSesion={(actual) => { history.replaceState(null, '', location.pathname); setUsuario(actual); }} />}
+        {estadoDeSesion === 'lista' && !usuario && rutaDeAcceso.pantalla === 'recuperar' && <PantallaDePedirRecuperacion />}
+        {estadoDeSesion === 'lista' && !usuario && rutaDeAcceso.pantalla === 'restablecer' &&
           <PantallaDeRestablecer token={rutaDeAcceso.token} alRestablecer={terminarRestablecimiento} />}
         {estado !== 'conectado' && <p className={'notice small ' + (estado === 'no_disponible' ? 'text-danger' : 'muted')} role="status">{mensajes[estado]}</p>}
       </div></main><AvisoFlotante mensaje={aviso} alCerrar={cerrarAviso} /></div>}

@@ -6,12 +6,14 @@ import { formatearTurnos } from '../entrenadores/turnos.ts';
 import { AvisoFlotante } from '../interfaz/AvisoFlotante.tsx';
 import { Dialogo } from '../interfaz/Dialogo.tsx';
 import { Icono } from '../interfaz/Icono.tsx';
+import { Aviso } from '../interfaz/Aviso.tsx';
+import { contarCuentasIncompletas, datosFaltantesDeLaCuenta, textoDeDatosFaltantes } from './datos-faltantes-de-cuentas.ts';
 
 type Modo = { pantalla: 'lista' } | { pantalla: 'crear' } | { pantalla: 'editar'; cuenta: CuentaGestionada };
 
 const textos = {
-  entrenadores: { plural: 'Entrenadores', crear: 'Crear entrenador', vacio: 'Todavía no hay entrenadores registrados.' },
-  alumnos: { plural: 'Alumnos', crear: 'Crear alumno', vacio: 'Todavía no hay alumnos registrados.' },
+  entrenadores: { plural: 'Entrenadores', crear: 'Crear entrenador', vacio: 'Todavía no hay entrenadores registrados.', creada: 'Se creó la cuenta del entrenador.' },
+  alumnos: { plural: 'Alumnos', crear: 'Crear alumno', vacio: 'Todavía no hay alumnos registrados.', creada: 'Se creó la cuenta del alumno.' },
 } as const;
 
 /** Listado, alta, edición y baja lógica de las cuentas de un tipo; solo para el administrador. */
@@ -102,8 +104,10 @@ export function PanelDeCuentas({ tipo }: { tipo: TipoDeCuenta }) {
       <button type="button" className="back" onClick={volverALaLista}><Icono nombre="atras" />{texto.plural}</button>
       <FormularioDeRegistro
         tipoDeCuenta={esEntrenador ? 'entrenador' : 'alumno'}
+        alCancelar={volverALaLista}
         alCrear={() => {
-          setAviso(esEntrenador ? 'Se creó la cuenta del entrenador.' : 'Se creó la cuenta del alumno.');
+          // El aviso queda en la lista: es lo que el administrador le tiene que decir a la persona para que entre.
+          setAviso(texto.creada + ' Entra con su correo y su DNI como contraseña; en el primer ingreso elige una nueva.');
           volverALaLista();
         }}
       />
@@ -136,16 +140,31 @@ export function PanelDeCuentas({ tipo }: { tipo: TipoDeCuenta }) {
         <p className="text-danger" role="alert">{mensaje}</p>
         <button type="button" className="secondary" onClick={() => setIntento((valor) => valor + 1)}>Reintentar</button>
       </div>}
-    {estado === 'listo' && cuentas.length === 0 && <p className="notice muted" role="status">{texto.vacio}</p>}
+    {estado === 'listo' && cuentas.length === 0 &&
+      <div className="empty" role="status">
+        <h2>{texto.vacio}</h2>
+        <p>Creá la primera cuenta: la persona va a entrar con su correo y su DNI.</p>
+        <button type="button" className="primary" onClick={() => { setAviso(''); setModo({ pantalla: 'crear' }); }}><Icono nombre="mas" />{texto.crear}</button>
+      </div>}
+    {estado === 'listo' && contarCuentasIncompletas(cuentas) > 0 &&
+      <div className="avisos">
+        <Aviso tono="atencion" titulo={contarCuentasIncompletas(cuentas) === 1 ? '1 cuenta tiene datos incompletos' : `${contarCuentasIncompletas(cuentas)} cuentas tienen datos incompletos`}>
+          <p>Sin DNI la persona no puede hacer su primer ingreso. Usá "Editar" en las cuentas marcadas para completarlos.</p>
+        </Aviso>
+      </div>}
     {cuentas.length > 0 && estado !== 'error' &&
       <ul className="list" aria-label={`Listado de ${texto.plural.toLowerCase()}`}>
         {cuentas.map((cuenta) => <li key={cuenta.id} className={'fila-de-persona fila-de-cuenta' + (cuenta.activa ? '' : ' inactiva')}>
           <div className="row-copy">
             <span className="row-title">{cuenta.nombre} {cuenta.apellido}</span>
             <span className="row-meta">{cuenta.correo}</span>
+            {!esEntrenador &&
+              <span className="row-meta">{cuenta.entrenador ? `Entrenador: ${cuenta.entrenador.nombre} ${cuenta.entrenador.apellido}` : 'Sin entrenador'}</span>}
             {esEntrenador && cuenta.horario && cuenta.horario.length > 0 &&
               <span className="row-meta">Horario: {formatearTurnos(cuenta.horario)}</span>}
-            <span className={'row-meta estado-de-cuenta' + (cuenta.activa ? '' : ' inactiva')}>{cuenta.activa ? 'Activo' : 'Dada de baja'}</span>
+            {datosFaltantesDeLaCuenta(cuenta).length > 0 &&
+              <span className="row-meta falta">{textoDeDatosFaltantes(datosFaltantesDeLaCuenta(cuenta))}</span>}
+            <span className={'row-meta estado-de-cuenta' + (cuenta.activa ? '' : ' inactiva')}>{cuenta.activa ? 'Activa' : 'Dada de baja'}</span>
           </div>
           <div className="acciones-de-cuenta">
             <button

@@ -1,14 +1,25 @@
+import type { VinculoDelAlumno } from '../planes/avisos-del-alumno.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cerrarSesion, type UsuarioDeSesion } from './sesion.ts';
 import { PanelDeCuentas } from '../administracion/PanelDeCuentas.tsx';
 import { PanelDeEntrenadorDelAlumno } from '../entrenadores/PanelDeEntrenadorDelAlumno.tsx';
 import { PanelDeAlumnosDelEntrenador } from '../entrenadores/PanelDeAlumnosDelEntrenador.tsx';
 import { PanelDePlanificacionDelAlumno } from '../planes/PanelDePlanificacionDelAlumno.tsx';
+import { PanelDeHistorialDelAlumno } from '../planes/PanelDeHistorialDelAlumno.tsx';
 import { interpretarRutaDelAlumno, hrefDelAlumno, type RutaDelAlumno } from '../planes/navegacion-del-alumno.ts';
 import { esFormularioDelEntrenador, hrefDelEntrenador, interpretarRutaDelEntrenador, type NavegarEntrenador } from '../entrenadores/navegacion-del-entrenador.ts';
 import { Icono } from '../interfaz/Icono.tsx';
 import { ConfiguracionDeApariencia } from '../interfaz/ConfiguracionDeApariencia.tsx';
+import { FormularioDeCambioDeContrasena } from './FormularioDeCambioDeContrasena.tsx';
+import { PanelDeMetricas } from '../administracion/PanelDeMetricas.tsx';
 import type { Tema } from '../interfaz/tema.ts';
+import { AvisoFlotante } from '../interfaz/AvisoFlotante.tsx';
+import { PanelDeMisEntrenamientos } from '../entrenamientos/PanelDeMisEntrenamientos.tsx';
+import { PanelDeRegistroDeEntrenamiento } from '../entrenamientos/PanelDeRegistroDeEntrenamiento.tsx';
+import { PanelDeModificacionDeEntrenamiento } from '../entrenamientos/PanelDeModificacionDeEntrenamiento.tsx';
+import { PanelDeMisMetricas } from '../entrenamientos/PanelDeMisMetricas.tsx';
+import { AvisosDeVencimiento } from '../alertas/AvisosDeVencimiento.tsx';
+import { InicioDelEntrenador } from '../entrenadores/InicioDelEntrenador.tsx';
 
 export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaGuardada, alCambiarTema, alCerrarSesion }: {
   usuario: UsuarioDeSesion;
@@ -35,8 +46,11 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
     [mensaje, setMensaje] = useState('');
   const [menuAbierto, setMenuAbierto] = useState(false);
   const cuenta = useRef<HTMLDivElement>(null);
-  const [vista, setVista] = useState<'inicio' | 'entrenadores' | 'alumnos'>('inicio');
-  const [puedeElegirEntrenador, setPuedeElegirEntrenador] = useState(false);
+  const [vista, setVista] = useState<'inicio' | 'entrenadores' | 'alumnos' | 'metricas'>('inicio');
+  const [vinculoDelAlumno, setVinculoDelAlumno] = useState<VinculoDelAlumno>('desconocido');
+  const puedeElegirEntrenador = vinculoDelAlumno === 'sin_asignar';
+  const [avisoDelAlumno, setAvisoDelAlumno] = useState('');
+  const cerrarAvisoDelAlumno = useCallback(() => setAvisoDelAlumno(''), []);
   const pedido = useRef<AbortController | null>(null);
   useEffect(() => () => pedido.current?.abort(), []);
 
@@ -65,6 +79,10 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
     history.replaceState(null, '', hash);
     setRutaDelAlumno(siguiente);
   }, []);
+  const mostrarEntrenamientoGuardado = useCallback(() => {
+    setAvisoDelAlumno('Entrenamiento guardado.');
+    navegarComoAlumno({ pantalla: 'entrenamientos' });
+  }, [navegarComoAlumno]);
   const cambiarVistaDelAlumno = useCallback((mostrarLista: boolean) => navegarComoAlumno({ pantalla: mostrarLista ? 'entrenadores' : 'inicio' }), [navegarComoAlumno]);
   useEffect(() => {
     if (usuario.rol === 'entrenador' && !location.hash) {
@@ -189,7 +207,7 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
       navegar({ pantalla: 'alumnos' });
     }
   };
-  const irAVistaDeAdministrador = (siguiente: 'entrenadores' | 'alumnos') => {
+  const irAVistaDeAdministrador = (siguiente: 'entrenadores' | 'alumnos' | 'metricas') => {
     if (enConfiguracion) {
       navegar({ pantalla: 'inicio' });
     }
@@ -210,7 +228,7 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
       type="button"
       className="elemento-de-navegacion"
       disabled={ocupado}
-      aria-current={enInicio ? 'page' : esAlumno && rutaDelAlumno.pantalla === 'rutina' ? 'true' : undefined}
+      aria-current={enInicio ? 'page' : esAlumno && (rutaDelAlumno.pantalla === 'rutina' || rutaDelAlumno.pantalla === 'registrar-entrenamiento') ? 'true' : undefined}
       onClick={irAlInicio}
     ><Icono nombre="inicio" />Inicio</button>
     {esAdministrador && <>
@@ -226,6 +244,12 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
         aria-current={!enConfiguracion && vista === 'alumnos' ? 'page' : undefined}
         onClick={() => irAVistaDeAdministrador('alumnos')}
       ><Icono nombre="usuarios" />Alumnos</button>
+      <button
+        type="button"
+        className="elemento-de-navegacion"
+        aria-current={!enConfiguracion && vista === 'metricas' ? 'page' : undefined}
+        onClick={() => irAVistaDeAdministrador('metricas')}
+      ><Icono nombre="usuarios" />Métricas</button>
     </>}
     {!esAdministrador && (!esAlumno || puedeElegirEntrenador) &&
       <button
@@ -237,6 +261,39 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
       >
         <Icono nombre="usuarios" />
         {etiquetaDelDestino}
+      </button>}
+    {esAlumno &&
+      <button
+        type="button"
+        className="elemento-de-navegacion"
+        disabled={ocupado}
+        aria-current={rutaDelAlumno.pantalla === 'historial' ? 'page' : undefined}
+        onClick={() => navegarComoAlumno({ pantalla: 'historial' })}
+      >
+        <Icono nombre="buscar" />
+        Planes anteriores
+      </button>}
+    {esAlumno &&
+      <button
+        type="button"
+        className="elemento-de-navegacion"
+        disabled={ocupado}
+        aria-current={rutaDelAlumno.pantalla === 'entrenamientos' ? 'page' : rutaDelAlumno.pantalla === 'editar-entrenamiento' ? 'true' : undefined}
+        onClick={() => navegarComoAlumno({ pantalla: 'entrenamientos' })}
+      >
+        <Icono nombre="editar" />
+        Mis entrenamientos
+      </button>}
+    {esAlumno &&
+      <button
+        type="button"
+        className="elemento-de-navegacion"
+        disabled={ocupado}
+        aria-current={rutaDelAlumno.pantalla === 'metricas' ? 'page' : undefined}
+        onClick={() => navegarComoAlumno({ pantalla: 'metricas' })}
+      >
+        <Icono nombre="buscar" />
+        Mis métricas
       </button>}
   </>;
 
@@ -295,34 +352,22 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
       <main className={'principal' + (enFormulario ? ' pantalla-de-formulario' : '')}>
         {estadoDelBackend === 'no_disponible' && <p role="status" className="notice text-danger">Servicio no disponible. Revisá la conexión.</p>}
         {mensaje && <p role="alert" className="notice text-danger">{mensaje}</p>}
-        {enConfiguracion &&
+        {enConfiguracion && <>
           <ConfiguracionDeApariencia
             tema={tema}
             preferenciaGuardada={preferenciaGuardada}
             alCambiarTema={alCambiarTema}
             alVolver={irAlInicio}
-          />}
+          />
+          <section className="configuracion-de-apariencia" aria-labelledby="titulo-de-contrasena">
+            <h2 id="titulo-de-contrasena">Contraseña</h2>
+            <p className="small muted">Para cambiarla, indicá tu contraseña actual y una nueva.</p>
+            <FormularioDeCambioDeContrasena />
+          </section>
+        </>}
         {esEntrenador && !enConfiguracion &&
           (enInicio
-            ? <>
-              <header className="page-head"><h1 id="page-title" tabIndex={-1}>Hola, {usuario.nombre}</h1></header>
-              <div className="enlaces-de-inicio">
-                <button className="fila-de-rutina" onClick={() => navegar({ pantalla: 'alumnos' })}>
-                  <span className="row-copy">
-                    <span className="row-title">Mis alumnos</span>
-                    <span className="row-meta">Planes y rutinas</span>
-                  </span>
-                  <Icono nombre="flecha" />
-                </button>
-                <button className="fila-de-rutina" onClick={() => navegar({ pantalla: 'solicitudes' })}>
-                  <span className="row-copy">
-                    <span className="row-title">Solicitudes</span>
-                    <span className="row-meta">Vinculación con alumnos</span>
-                  </span>
-                  <Icono nombre="flecha" />
-                </button>
-              </div>
-            </>
+            ? <InicioDelEntrenador nombre={usuario.nombre} alNavegar={navegar} />
             :
             <PanelDeAlumnosDelEntrenador ruta={ruta} alNavegar={navegar} alCambiarOcupado={alCambiarOcupado} />)}
         {esAdministrador && !enConfiguracion &&
@@ -344,30 +389,65 @@ export function PantallaDeSesion({ usuario, estadoDelBackend, tema, preferenciaG
                   </span>
                   <Icono nombre="flecha" />
                 </button>
+                <button className="fila-de-rutina" onClick={() => irAVistaDeAdministrador('metricas')}>
+                  <span className="row-copy">
+                    <span className="row-title">Métricas</span>
+                    <span className="row-meta">Alumnos activos y vinculaciones</span>
+                  </span>
+                  <Icono nombre="flecha" />
+                </button>
               </div>
             </>
-            : <PanelDeCuentas key={vista} tipo={vista} />)}
+            : vista === 'metricas' ? <PanelDeMetricas /> : <PanelDeCuentas key={vista} tipo={vista} />)}
         {esAlumno && !enConfiguracion &&
           <>
-            {rutaDelAlumno.pantalla !== 'rutina' &&
-              <header className="page-head"><h1 id="page-title" tabIndex={-1}>{enInicio ? 'Hola, ' + usuario.nombre : 'Entrenadores'}</h1></header>}
-            {rutaDelAlumno.pantalla !== 'entrenadores' &&
+            {(rutaDelAlumno.pantalla === 'inicio' || rutaDelAlumno.pantalla === 'historial' || rutaDelAlumno.pantalla === 'entrenadores' || rutaDelAlumno.pantalla === 'entrenamientos' || rutaDelAlumno.pantalla === 'metricas') &&
+              <header className="page-head"><h1 id="page-title" tabIndex={-1}>{enInicio ? 'Hola, ' + usuario.nombre : rutaDelAlumno.pantalla === 'historial' ? 'Planes anteriores' : rutaDelAlumno.pantalla === 'entrenamientos' ? 'Mis entrenamientos' : rutaDelAlumno.pantalla === 'metricas' ? 'Mis métricas' : 'Entrenadores'}</h1></header>}
+            {enInicio && <AvisosDeVencimiento destinatario="alumno" />}
+            {(rutaDelAlumno.pantalla === 'inicio' || rutaDelAlumno.pantalla === 'rutina') &&
               <PanelDePlanificacionDelAlumno
                 key={idDeRutinaDelAlumno ?? 'planificacion'}
                 alumnoId={usuario.id}
                 rutinaId={idDeRutinaDelAlumno}
                 alAbrirRutina={id => navegarComoAlumno({ pantalla: 'rutina', rutinaId: id })}
+                alRegistrarEntrenamiento={(id, dia) => navegarComoAlumno({ pantalla: 'registrar-entrenamiento', rutinaId: id, dia })}
                 alVolver={irAlInicio}
+                alVerPlanesAnteriores={() => navegarComoAlumno({ pantalla: 'historial' })}
+                vinculo={vinculoDelAlumno}
+                alIrAEntrenadores={() => cambiarVistaDelAlumno(true)}
               />}
-            {rutaDelAlumno.pantalla !== 'rutina' &&
+            {rutaDelAlumno.pantalla === 'historial' && <PanelDeHistorialDelAlumno alVolver={irAlInicio} />}
+            {rutaDelAlumno.pantalla === 'entrenamientos' &&
+              <PanelDeMisEntrenamientos alEditar={id => navegarComoAlumno({ pantalla: 'editar-entrenamiento', entrenamientoId: id })} alIrAlInicio={irAlInicio} />}
+            {rutaDelAlumno.pantalla === 'metricas' && <PanelDeMisMetricas alIrAlInicio={irAlInicio} />}
+            {rutaDelAlumno.pantalla === 'registrar-entrenamiento' &&
+              <PanelDeRegistroDeEntrenamiento
+                key={rutaDelAlumno.rutinaId + '/' + rutaDelAlumno.dia}
+                alumnoId={usuario.id}
+                rutinaId={rutaDelAlumno.rutinaId}
+                dia={rutaDelAlumno.dia}
+                alVolver={() => navegarComoAlumno({ pantalla: 'rutina', rutinaId: rutaDelAlumno.rutinaId })}
+                alRegistrar={mostrarEntrenamientoGuardado}
+                alCambiarOcupado={alCambiarOcupado}
+              />}
+            {rutaDelAlumno.pantalla === 'editar-entrenamiento' &&
+              <PanelDeModificacionDeEntrenamiento
+                key={rutaDelAlumno.entrenamientoId}
+                entrenamientoId={rutaDelAlumno.entrenamientoId}
+                alVolver={() => navegarComoAlumno({ pantalla: 'entrenamientos' })}
+                alModificar={mostrarEntrenamientoGuardado}
+                alCambiarOcupado={alCambiarOcupado}
+              />}
+            {(rutaDelAlumno.pantalla === 'inicio' || rutaDelAlumno.pantalla === 'entrenadores') &&
               <PanelDeEntrenadorDelAlumno
                 mostrarLista={rutaDelAlumno.pantalla === 'entrenadores'}
                 alCambiarMostrarLista={cambiarVistaDelAlumno}
-                alCambiarPuedeElegir={setPuedeElegirEntrenador}
+                alCambiarVinculo={setVinculoDelAlumno}
               />}
           </>}
       </main>
     </div>
     {!enFormulario && <nav aria-label="Navegación móvil" className="navegacion-inferior">{navegacion}</nav>}
+    {esAlumno && <AvisoFlotante mensaje={avisoDelAlumno} alCerrar={cerrarAvisoDelAlumno} />}
   </div>;
 }

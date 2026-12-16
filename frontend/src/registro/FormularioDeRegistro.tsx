@@ -1,30 +1,34 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  ErrorDeRegistro, obtenerErroresDeRegistro, registrarUsuario,
-  type EntradaDeRegistro, type ErroresDeRegistro, type TipoDeCuentaARegistrar,
+  ErrorDeRegistro, obtenerErroresDeDatosDeCuenta, registrarUsuario,
+  type DatosDeCuentaEntrada, type ErroresDeRegistro, type TipoDeCuentaARegistrar,
 } from './registro-de-usuario.ts';
-import { CampoContrasena } from '../interfaz/CampoContrasena.tsx';
+import { fechaDeHoy } from './datos-personales.ts';
+import { CampoDeFecha } from '../interfaz/CampoDeFecha.tsx';
 import { SelectorDeTurnos } from '../entrenadores/SelectorDeTurnos.tsx';
 
-const formularioVacio: EntradaDeRegistro = { nombre: '', apellido: '', correo: '', contrasena: '', horario: [] };
+const formularioVacio: DatosDeCuentaEntrada = { nombre: '', apellido: '', correo: '', dni: '', fechaDeNacimiento: '', horario: [] };
 const campos = [
   { nombre: 'nombre', etiqueta: 'Nombre', tipo: 'text', autocompletado: 'given-name' },
   { nombre: 'apellido', etiqueta: 'Apellido', tipo: 'text', autocompletado: 'family-name' },
   { nombre: 'correo', etiqueta: 'Correo electrónico', tipo: 'email', autocompletado: 'email' },
-  { nombre: 'contrasena', etiqueta: 'Contraseña', tipo: 'password', autocompletado: 'new-password' },
+  { nombre: 'dni', etiqueta: 'DNI', tipo: 'text', autocompletado: 'off' },
+  { nombre: 'fechaDeNacimiento', etiqueta: 'Fecha de nacimiento', tipo: 'fecha', autocompletado: 'bday' },
 ] as const;
 
 /** Alta de cuentas: solo la usa el administrador, para alumnos y entrenadores. */
-export function FormularioDeRegistro({ tipoDeCuenta = 'alumno', alCrear }: {
+export function FormularioDeRegistro({ tipoDeCuenta = 'alumno', alCrear, alCancelar }: {
   tipoDeCuenta?: TipoDeCuentaARegistrar;
   alCrear?: () => void;
+  alCancelar?: () => void;
 }) {
   const esEntrenador = tipoDeCuenta === 'entrenador';
-  const [formulario, setFormulario] = useState<EntradaDeRegistro>(formularioVacio);
+  const [formulario, setFormulario] = useState<DatosDeCuentaEntrada>(formularioVacio);
   const [estado, setEstado] = useState<'reposo' | 'enviando' | 'exito' | 'error'>('reposo');
   const [erroresDeCampo, setErroresDeCampo] = useState<ErroresDeRegistro>({});
   const [mensaje, setMensaje] = useState('');
   const pedido = useRef<AbortController | null>(null);
+  const hoy = fechaDeHoy();
 
   useEffect(() => () => pedido.current?.abort(), []);
 
@@ -35,7 +39,7 @@ export function FormularioDeRegistro({ tipoDeCuenta = 'alumno', alCrear }: {
       return;
     }
 
-    const errores = obtenerErroresDeRegistro(esEntrenador ? formulario : { ...formulario, horario: undefined });
+    const errores = obtenerErroresDeDatosDeCuenta(esEntrenador ? formulario : { ...formulario, horario: undefined }, hoy);
     setErroresDeCampo(errores);
     setMensaje('');
 
@@ -61,7 +65,8 @@ export function FormularioDeRegistro({ tipoDeCuenta = 'alumno', alCrear }: {
       if (!controlador.signal.aborted) {
         setFormulario(formularioVacio);
         setEstado('exito');
-        setMensaje(esEntrenador ? 'La cuenta de entrenador fue creada.' : 'La cuenta de alumno fue creada.');
+        setMensaje((esEntrenador ? 'La cuenta de entrenador fue creada.' : 'La cuenta de alumno fue creada.') +
+          ' Ingresa con su correo y su DNI como contraseña, y en el primer ingreso elige una nueva.');
         alCrear?.();
       }
     } catch (error: unknown) {
@@ -82,26 +87,23 @@ export function FormularioDeRegistro({ tipoDeCuenta = 'alumno', alCrear }: {
         {esEntrenador ? 'Ingresá los datos de la nueva cuenta.' : 'Ingresá los datos de la cuenta del alumno.'}
       </p>
       <form className="mt-6 edit-form" onSubmit={enviar} noValidate aria-busy={estado === 'enviando'}>
-        <fieldset
-          className="grid min-w-0 gap-5 disabled:opacity-60 sm:grid-cols-2"
-          disabled={estado === 'enviando'}
-        >
+        <fieldset className="form-fields" disabled={estado === 'enviando'}>
           <legend className="sr-only">Datos de la cuenta</legend>
           {campos.map((campo) => (
             <div
-              className={`campo-de-formulario min-w-0 ${campo.nombre === 'nombre' || campo.nombre === 'apellido' ? '' : 'sm:col-span-2'}`}
+              className="campo-de-formulario min-w-0"
               key={campo.nombre}
             >
-              <label className="mb-2 block text-sm font-medium" htmlFor={`registro-${campo.nombre}`}>{campo.etiqueta}</label>
-              {campo.nombre === 'contrasena'
-                ? <CampoContrasena
-                  id="registro-contrasena"
-                  nombre="contrasena"
-                  autocompletado="new-password"
-                  valor={formulario.contrasena}
-                  alCambiar={(valor) => setFormulario((actual) => ({ ...actual, contrasena: valor }))}
-                  invalido={Boolean(erroresDeCampo.contrasena)}
-                  descritoPor={['ayuda-de-contrasena', erroresDeCampo.contrasena ? 'error-contrasena' : ''].filter(Boolean).join(' ')}
+              <label htmlFor={`registro-${campo.nombre}`}>{campo.etiqueta}</label>
+              {campo.tipo === 'fecha'
+                ? <CampoDeFecha
+                  id={`registro-${campo.nombre}`}
+                  nombre={campo.nombre}
+                  autocompletado={campo.autocompletado}
+                  valor={formulario[campo.nombre]}
+                  alCambiar={(valor) => setFormulario((actual) => ({ ...actual, [campo.nombre]: valor }))}
+                  invalido={Boolean(erroresDeCampo[campo.nombre])}
+                  descritoPor={erroresDeCampo[campo.nombre] ? `error-${campo.nombre}` : undefined}
                 />
                 : <input
                   className="field"
@@ -109,18 +111,23 @@ export function FormularioDeRegistro({ tipoDeCuenta = 'alumno', alCrear }: {
                   name={campo.nombre}
                   type={campo.tipo}
                   autoComplete={campo.autocompletado}
+                  inputMode={campo.nombre === 'dni' ? 'numeric' : undefined}
+                  maxLength={campo.nombre === 'dni' ? 8 : undefined}
                   required
                   value={formulario[campo.nombre]}
                   onChange={(evento) => setFormulario((actual) => ({ ...actual, [campo.nombre]: evento.target.value }))}
                   aria-invalid={Boolean(erroresDeCampo[campo.nombre])}
-                  aria-describedby={erroresDeCampo[campo.nombre] ? `error-${campo.nombre}` : undefined}
+                  aria-describedby={[
+                    campo.nombre === 'dni' ? 'ayuda-de-dni' : '',
+                    erroresDeCampo[campo.nombre] ? `error-${campo.nombre}` : '',
+                  ].filter(Boolean).join(' ') || undefined}
                 />}
-              {campo.nombre === 'contrasena' && <p className="field-hint mt-2 text-xs text-muted" id="ayuda-de-contrasena">Al menos 8 caracteres, sin espacios.</p>}
-              {erroresDeCampo[campo.nombre] && <p className="field-error mt-2 text-sm text-danger" id={`error-${campo.nombre}`}>{erroresDeCampo[campo.nombre]}</p>}
+              {campo.nombre === 'dni' && <p className="field-hint" id="ayuda-de-dni">Entre 7 y 8 dígitos, sin puntos. Es la contraseña del primer ingreso.</p>}
+              {erroresDeCampo[campo.nombre] && <p className="field-error" id={`error-${campo.nombre}`}>{erroresDeCampo[campo.nombre]}</p>}
             </div>
           ))}
           {esEntrenador &&
-            <div className="campo-de-formulario min-w-0 sm:col-span-2">
+            <div className="campo-de-formulario min-w-0">
               <SelectorDeTurnos
                 prefijoDeId="registro-horario"
                 valor={formulario.horario ?? []}
@@ -128,14 +135,13 @@ export function FormularioDeRegistro({ tipoDeCuenta = 'alumno', alCrear }: {
                 error={erroresDeCampo.horario}
               />
             </div>}
-          <button
-            className="primary w-full sm:col-span-2"
-            type="submit"
-            disabled={estado === 'enviando'}
-          >
+        </fieldset>
+        <div className="form-actions">
+          {alCancelar && <button type="button" className="secondary" onClick={alCancelar} disabled={estado === 'enviando'}>Cancelar</button>}
+          <button className="primary" type="submit" disabled={estado === 'enviando'}>
             {estado === 'enviando' ? 'Creando cuenta…' : esEntrenador ? 'Crear cuenta de entrenador' : 'Crear cuenta de alumno'}
           </button>
-        </fieldset>
+        </div>
       </form>
       <p
         className={`mensaje-del-formulario mensaje-del-formulario--${estado} mt-4 text-sm empty:mt-0 ${estado === 'error' ? 'text-danger' : estado === 'exito' ? 'text-success' : 'text-muted'}`}

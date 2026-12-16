@@ -1,29 +1,41 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { obtenerErroresDeRegistro, registrarUsuario } from '../src/registro/registro-de-usuario.ts';
+import { obtenerErroresDeDatosDeCuenta, registrarUsuario } from '../src/registro/registro-de-usuario.ts';
 
-const entrada = { nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', contrasena: 'Clave123' };
+const FECHA_DE_REFERENCIA = '2026-12-16';
+const entrada = { nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', dni: '12345678', fechaDeNacimiento: '1990-05-10' };
 const creada = { id: 1, nombre: 'Nombre', apellido: 'Apellido', correo: entrada.correo, rol: 'alumno' };
 
-test('valida campos obligatorios, límites y formato antes del envío', () => {
-  assert.deepEqual(obtenerErroresDeRegistro(entrada), {});
-  assert.deepEqual(Object.keys(obtenerErroresDeRegistro({ nombre: ' ', apellido: 'a'.repeat(101), correo: 'incorrecto', contrasena: 'corta' })), ['nombre', 'apellido', 'correo', 'contrasena']);
-  assert.ok(obtenerErroresDeRegistro({ ...entrada, correo: 'a\0@example.test' }).correo);
-  assert.ok(obtenerErroresDeRegistro({ ...entrada, contrasena: 'a'.repeat(129) }).contrasena);
+test('valida campos obligatorios, límites, formato, DNI y fecha antes del envío', () => {
+  assert.deepEqual(obtenerErroresDeDatosDeCuenta(entrada, FECHA_DE_REFERENCIA), {});
+  assert.deepEqual(
+    Object.keys(obtenerErroresDeDatosDeCuenta({ nombre: ' ', apellido: 'a'.repeat(101), correo: 'incorrecto', dni: '1', fechaDeNacimiento: '' }, FECHA_DE_REFERENCIA)),
+    ['nombre', 'apellido', 'correo', 'dni', 'fechaDeNacimiento'],
+  );
+  assert.ok(obtenerErroresDeDatosDeCuenta({ ...entrada, correo: 'a\0@example.test' }, FECHA_DE_REFERENCIA).correo);
 });
 
-test('la contraseña acepta ocho caracteres y rechaza espacios y límites inválidos', () => {
-  for (const contrasena of ['Clave123', 'ñ'.repeat(8), 'a'.repeat(128)]) {
-    assert.equal(obtenerErroresDeRegistro({ ...entrada, contrasena }).contrasena, undefined);
+test('el DNI tiene 7 u 8 dígitos y rechaza letras, puntos y espacios', () => {
+  for (const dni of ['1234567', '12345678']) {
+    assert.equal(obtenerErroresDeDatosDeCuenta({ ...entrada, dni }, FECHA_DE_REFERENCIA).dni, undefined);
   }
-  for (const contrasena of ['Clave12', 'a'.repeat(129), ' Clave123', 'Clave123 ', 'Clave 123', 'Clave\t123', 'Clave\n123', 'Clave 123']) {
-    assert.ok(obtenerErroresDeRegistro({ ...entrada, contrasena }).contrasena);
+  for (const dni of ['123456', '123456789', '12.345.678', '1234567A', ' 12345678', '12345678 ', '']) {
+    assert.ok(obtenerErroresDeDatosDeCuenta({ ...entrada, dni }, FECHA_DE_REFERENCIA).dni, dni);
+  }
+});
+
+test('la fecha de nacimiento no puede ser futura, anterior a 1900 ni inexistente', () => {
+  for (const fechaDeNacimiento of ['2026-12-16', '1900-01-01', '2000-02-29']) {
+    assert.equal(obtenerErroresDeDatosDeCuenta({ ...entrada, fechaDeNacimiento }, FECHA_DE_REFERENCIA).fechaDeNacimiento, undefined);
+  }
+  for (const fechaDeNacimiento of ['2026-12-17', '1899-12-31', '2001-02-29', '1990-13-01', '10/05/1990', '', '1990-5-1']) {
+    assert.ok(obtenerErroresDeDatosDeCuenta({ ...entrada, fechaDeNacimiento }, FECHA_DE_REFERENCIA).fechaDeNacimiento, fechaDeNacimiento);
   }
 });
 
 test('envía únicamente los campos aprobados y acepta una cuenta de alumno', async (t) => {
   const simulacion = t.mock.method(globalThis, 'fetch', async () => Response.json(creada, { status: 201 }));
-  await registrarUsuario({ ...entrada, rol: 'administrador' }, t.signal);
+  await registrarUsuario({ ...entrada, rol: 'administrador', contrasena: 'Clave123' }, t.signal);
   const [url, opciones] = simulacion.mock.calls[0].arguments;
   assert.equal(url, 'http://127.0.0.1:3000/usuarios/alumnos');
   assert.equal(opciones.method, 'POST');
@@ -34,9 +46,9 @@ test('envía únicamente los campos aprobados y acepta una cuenta de alumno', as
 test('muestra el duplicado y los errores de validación asociados a campos', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 409 }));
   await assert.rejects(registrarUsuario(entrada, t.signal), (error) => Boolean(error.erroresDeCampo.correo));
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ erroresDeCampo: { correo: 'Correo inválido.', rol: 'No mostrar.' } }, { status: 400 }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ erroresDeCampo: { dni: 'DNI inválido.', correo: 'Correo inválido.', rol: 'No mostrar.' } }, { status: 400 }));
   await assert.rejects(registrarUsuario(entrada, t.signal), (error) => {
-    assert.deepEqual(error.erroresDeCampo, { correo: 'Correo inválido.' });
+    assert.deepEqual(error.erroresDeCampo, { dni: 'DNI inválido.', correo: 'Correo inválido.' });
     return true;
   });
 });
@@ -84,10 +96,10 @@ test('distingue sesión vencida, falta de permisos y respuestas con otro rol', a
 
 test('el horario es opcional y se envía únicamente al crear entrenadores', async (t) => {
   for (const horario of [undefined, [], ['manana'], ['manana', 'tarde', 'noche'], ['noche', 'manana']]) {
-    assert.equal(obtenerErroresDeRegistro({ ...entrada, horario }).horario, undefined);
+    assert.equal(obtenerErroresDeDatosDeCuenta({ ...entrada, horario }, FECHA_DE_REFERENCIA).horario, undefined);
   }
   for (const horario of ['Tarde', ['madrugada'], ['manana', 'manana'], [1], null]) {
-    assert.ok(obtenerErroresDeRegistro({ ...entrada, horario }).horario);
+    assert.ok(obtenerErroresDeDatosDeCuenta({ ...entrada, horario }, FECHA_DE_REFERENCIA).horario);
   }
   const entrenador = { ...creada, rol: 'entrenador' };
   const simulacion = t.mock.method(globalThis, 'fetch', async () => Response.json(entrenador, { status: 201 }));

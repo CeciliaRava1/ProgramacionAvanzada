@@ -1,4 +1,5 @@
 import { esListaDeTurnosValida, ordenarTurnos, type Turno } from '../entrenadores/turnos.ts';
+import { errorDeDni, errorDeFechaDeNacimiento, fechaDeHoy } from './datos-personales.ts';
 
 export type TipoDeCuentaARegistrar = 'alumno' | 'entrenador';
 
@@ -7,15 +8,13 @@ export interface DatosDeCuentaEntrada {
   nombre: string;
   apellido: string;
   correo: string;
+  dni: string;
+  fechaDeNacimiento: string;
   horario?: Turno[];
 }
 
-export interface EntradaDeRegistro extends DatosDeCuentaEntrada {
-  contrasena: string;
-}
-
 export type ErroresDeDatosDeCuenta = Partial<Record<keyof DatosDeCuentaEntrada, string>>;
-export type ErroresDeRegistro = Partial<Record<keyof EntradaDeRegistro, string>>;
+export type ErroresDeRegistro = ErroresDeDatosDeCuenta;
 
 export class ErrorDeRegistro extends Error {
   readonly erroresDeCampo: ErroresDeRegistro;
@@ -26,8 +25,8 @@ export class ErrorDeRegistro extends Error {
   }
 }
 
-/** Valida nombre, apellido, correo y horario; sirve para crear y para modificar. */
-export function obtenerErroresDeDatosDeCuenta(entrada: DatosDeCuentaEntrada): ErroresDeDatosDeCuenta {
+/** Valida nombre, apellido, correo, DNI, fecha de nacimiento y horario; sirve para crear y para modificar. */
+export function obtenerErroresDeDatosDeCuenta(entrada: DatosDeCuentaEntrada, hoy: string = fechaDeHoy()): ErroresDeDatosDeCuenta {
   const errores: ErroresDeDatosDeCuenta = {};
   for (const campo of ['nombre', 'apellido'] as const) {
     const longitud = [...entrada[campo].trim()].length;
@@ -38,27 +37,19 @@ export function obtenerErroresDeDatosDeCuenta(entrada: DatosDeCuentaEntrada): Er
       /[\u0000-\u001f\u007f]/u.test(correo)) {
     errores.correo = 'Ingresá un correo electrónico válido de hasta 254 caracteres.';
   }
+  const errorDelDni = errorDeDni(entrada.dni);
+  if (errorDelDni) errores.dni = errorDelDni;
+  const errorDeLaFecha = errorDeFechaDeNacimiento(entrada.fechaDeNacimiento, hoy);
+  if (errorDeLaFecha) errores.fechaDeNacimiento = errorDeLaFecha;
   if (entrada.horario !== undefined && !esListaDeTurnosValida(entrada.horario)) {
     errores.horario = 'Elegí turnos válidos: mañana, tarde o noche.';
   }
   return errores;
 }
 
-/** Da ayuda inmediata en el formulario; el backend vuelve a validar la entrada. */
-export function obtenerErroresDeRegistro(entrada: EntradaDeRegistro): ErroresDeRegistro {
-  const errores: ErroresDeRegistro = obtenerErroresDeDatosDeCuenta(entrada);
-  const longitudDeContrasena = [...entrada.contrasena].length;
-  if (longitudDeContrasena > 128) {
-    errores.contrasena = 'La contraseña es demasiado larga.';
-  } else if (longitudDeContrasena < 8 || /\s/u.test(entrada.contrasena)) {
-    errores.contrasena = 'Usá al menos 8 caracteres, sin espacios.';
-  }
-  return errores;
-}
-
 /** Envía los datos permitidos para cada alta (solo el administrador puede crear cuentas) y valida la respuesta. */
 export async function registrarUsuario(
-  entrada: EntradaDeRegistro, senal: AbortSignal, tipoDeCuenta: TipoDeCuentaARegistrar = 'alumno',
+  entrada: DatosDeCuentaEntrada, senal: AbortSignal, tipoDeCuenta: TipoDeCuentaARegistrar = 'alumno',
 ): Promise<void> {
   let respuesta: Response;
   try {
@@ -70,7 +61,8 @@ export async function registrarUsuario(
         nombre: entrada.nombre,
         apellido: entrada.apellido,
         correo: entrada.correo,
-        contrasena: entrada.contrasena,
+        dni: entrada.dni,
+        fechaDeNacimiento: entrada.fechaDeNacimiento,
         ...(tipoDeCuenta === 'entrenador' && entrada.horario !== undefined ? { horario: ordenarTurnos(entrada.horario) } : {}),
       }),
       signal: AbortSignal.any([senal, AbortSignal.timeout(15000)]),
@@ -87,7 +79,7 @@ export async function registrarUsuario(
       erroresDeCampo.correo = 'Ya existe una cuenta con ese correo electrónico.';
     } else if (respuesta.status === 400 && typeof cuerpo === 'object' && cuerpo !== null &&
                'erroresDeCampo' in cuerpo && typeof cuerpo.erroresDeCampo === 'object' && cuerpo.erroresDeCampo !== null) {
-      for (const campo of ['nombre', 'apellido', 'correo', 'contrasena', 'horario'] as const) {
+      for (const campo of ['nombre', 'apellido', 'correo', 'dni', 'fechaDeNacimiento', 'horario'] as const) {
         const error = (cuerpo.erroresDeCampo as Record<string, unknown>)[campo];
         if (typeof error === 'string') erroresDeCampo[campo] = error;
       }
