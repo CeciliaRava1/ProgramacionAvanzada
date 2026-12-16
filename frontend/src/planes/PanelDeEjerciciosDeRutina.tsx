@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { SelectorDeEjercicios } from './SelectorDeEjercicios.tsx';
 import { EditorDeEjercicioDeRutina } from './EditorDeEjercicioDeRutina.tsx';
+import { GruposDeEjerciciosPorDia } from './GruposDeEjerciciosPorDia.tsx';
 import {
-  consultarEjerciciosDeRutina, guardarEjercicioDeRutina, resumenDeEjercicioDeRutina, formatearTiempoDeDescanso, esEjercicio,
+  consultarEjerciciosDeRutina, guardarEjercicioDeRutina, eliminarEjercicioDeRutina, resumenDeEjercicioDeRutina, formatearTiempoDeDescanso, esEjercicio,
   ErrorDeEjercicioDeRutina, type ContextoDeRutina, type EjercicioDeRutina, type DatosDeEjercicioDeRutina,
 } from './ejercicios-de-rutina.ts';
 import { hrefDelEntrenador, type RutaDelEntrenador, type NavegarEntrenador } from '../entrenadores/navegacion-del-entrenador.ts';
@@ -26,9 +27,12 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
     [errorDeGuardado, setErrorDeGuardado] = useState(''),
     [incierto, setIncierto] = useState(false),
     [mensaje, setMensaje] = useState('');
+  const [objetivoDeEliminacion, setObjetivoDeEliminacion] = useState<EjercicioDeRutina | null>(null),
+    [eliminando, setEliminando] = useState(false),
+    [errorDeEliminacion, setErrorDeEliminacion] = useState('');
   const operacion = useRef<AbortController | null>(null);
   const anterior = useRef(ruta.pantalla);
-  const { alumnoId, planId, rutinaId } = contexto;
+  const { alumnoId, planId, rutinaId, diasDeEntrenamiento } = contexto;
   useEffect(() => () => {
     operacion.current?.abort();
     alCambiarOcupado(false);
@@ -49,7 +53,7 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
     const controlador = new AbortController();
     setCargando(true);
     setErrorDeCarga('');
-    consultarEjerciciosDeRutina({ alumnoId, planId, rutinaId }, controlador.signal).then(
+    consultarEjerciciosDeRutina({ alumnoId, planId, rutinaId, diasDeEntrenamiento }, controlador.signal).then(
       valor => {
         if (!controlador.signal.aborted) {
           setElementos(valor);
@@ -76,7 +80,7 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
       controlador.abort();
       document.removeEventListener('visibilitychange', retomar);
     };
-  }, [alumnoId, planId, rutinaId, intento]);
+  }, [alumnoId, planId, rutinaId, diasDeEntrenamiento, intento]);
   const elemento = elementos?.find(valor => valor.id === ruta.ejercicioDeRutinaId);
   const guardado: unknown = history.state?.ejercicio;
   const ejercicio = elemento?.ejercicio ?? (ruta.ejercicioId && esEjercicio(guardado) && guardado.id === ruta.ejercicioId ? guardado : undefined);
@@ -121,11 +125,63 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
     }
   }
 
+  function cerrarEliminacion() {
+    if (eliminando) {
+      return;
+    }
+
+    setObjetivoDeEliminacion(null);
+    setErrorDeEliminacion('');
+  }
+
+  async function confirmarEliminacion() {
+    const objetivo = objetivoDeEliminacion;
+
+    if (!objetivo || deshabilitado || cargando || errorDeCarga || incierto || operacion.current || elementos === null) {
+      return;
+    }
+
+    const controlador = new AbortController();
+    operacion.current = controlador;
+    setEliminando(true);
+    alCambiarOcupado(true);
+    setErrorDeEliminacion('');
+
+    try {
+      await eliminarEjercicioDeRutina(contexto, objetivo.id, controlador.signal);
+
+      if (!controlador.signal.aborted) {
+        setElementos(valor => (valor || []).filter(item => item.id !== objetivo.id));
+        setObjetivoDeEliminacion(null);
+        setMensaje('Ejercicio quitado de la rutina.');
+      }
+    } catch (falla: unknown) {
+      if (!controlador.signal.aborted) {
+        setErrorDeEliminacion(falla instanceof Error ? falla.message : 'No se pudo quitar el ejercicio.');
+
+        // Si el resultado no se puede confirmar o el ejercicio ya no existe, se vuelve a consultar la rutina.
+        if (falla instanceof ErrorDeEjercicioDeRutina && (falla.incierto || falla.estado === 404)) {
+          setIntento(valor => valor + 1);
+        }
+      }
+    } finally {
+      operacion.current = null;
+
+      if (!controlador.signal.aborted) {
+        setEliminando(false);
+        alCambiarOcupado(false);
+      }
+    }
+  }
+
   const resumen = ruta.pantalla === 'rutina',
     configurando = ruta.pantalla === 'ejercicio';
   const noDisponible = deshabilitado || cargando || guardando || Boolean(errorDeCarga) || elementos === null || incierto;
-  const lista = <ul aria-label="Ejercicios guardados en la rutina" className="list">
-    {elementos?.map(item => <li key={item.id}>
+  const lista = elementos && <GruposDeEjerciciosPorDia
+    diasDeEntrenamiento={diasDeEntrenamiento}
+    ejercicios={elementos}
+    textoDelDiaVacio="Sin ejercicios: tocá “Agregar ejercicio” y elegí este día."
+    renderizar={item => <>
       <button
         type="button"
         className="fila-de-ejercicio"
@@ -146,8 +202,19 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
         </span>
         <Icono nombre="flecha" />
       </button>
-    </li>)}
-  </ul>;
+      <button
+        type="button"
+        className="text-button peligro"
+        disabled={noDisponible}
+        aria-label={'Quitar ' + item.ejercicio.nombre + ' de la rutina'}
+        onClick={() => {
+          setMensaje('');
+          setErrorDeEliminacion('');
+          setObjetivoDeEliminacion(item);
+        }}
+      >Quitar</button>
+    </>}
+  />;
 
   return <section aria-busy={cargando || guardando}>
     {cargando && elementos === null && <p role="status" className="notice muted">Consultando ejercicios…</p>}
@@ -166,7 +233,6 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
       <button type="button" className="primary" disabled={noDisponible} onClick={abrirCatalogo}><Icono nombre="mas" />Agregar ejercicio</button>
     </div>
     {mensaje && <p role="status" className="notice text-brand">{mensaje}</p>}
-    {!cargando && !errorDeCarga && elementos?.length === 0 && <div className="empty"><p>Todavía no hay ejercicios en esta rutina.</p></div>}
     {lista}
     <Dialogo
       abierto={!resumen}
@@ -200,6 +266,7 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
             key={claveDeRuta}
             ejercicio={ejercicio}
             elemento={elemento}
+            diasDeEntrenamiento={diasDeEntrenamiento}
             guardando={guardando}
             bloqueado={noDisponible}
             error={errorDeGuardado}
@@ -216,6 +283,21 @@ export function PanelDeEjerciciosDeRutina({ contexto, nombreDelAlumno, nombreDeL
         </div>}
       {incierto &&
         <p role="alert" className="notice text-danger">Cerrá esta ventana y comprobá el resultado en la rutina antes de guardar otra vez.</p>}
+    </Dialogo>
+    <Dialogo abierto={objetivoDeEliminacion !== null} titulo="Quitar ejercicio de la rutina" ocupado={eliminando} alCerrar={cerrarEliminacion}>
+      {objetivoDeEliminacion && <>
+        <p>
+          Se quita <strong>{objetivoDeEliminacion.ejercicio.nombre}</strong> de {nombreDeLaRutina}. Deja de prescribirse,
+          y los entrenamientos pasados que lo incluyen no cambian.
+        </p>
+        {errorDeEliminacion && <p role="alert" className="notice text-danger">{errorDeEliminacion}</p>}
+        <div className="form-actions">
+          <button type="button" className="secondary" onClick={cerrarEliminacion} disabled={eliminando}>Cancelar</button>
+          <button type="button" className="danger-button" onClick={confirmarEliminacion} disabled={eliminando}>
+            {eliminando ? 'Quitando…' : 'Quitar de la rutina'}
+          </button>
+        </div>
+      </>}
     </Dialogo>
   </section>;
 }

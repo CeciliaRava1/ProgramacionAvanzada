@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { consultarPlanes, crearPlan, modificarPlan, eliminarPlan, obtenerErroresDePlan } from '../src/planes/planes.ts';
 
-const plan = { id: 4, alumnoId: 2, nombre: 'PLAN DE FUERZA', objetivo: 'Salud' };
+const plan = { id: 4, alumnoId: 2, nombre: 'PLAN DE FUERZA', objetivo: 'Salud', fechaDeInicio: null, vencimiento: null, diasPorSemana: null, entrenadorId: 8 };
 
 test('valida campos y límites incluyendo caracteres Unicode antes de enviar', async (t) => {
   assert.deepEqual(obtenerErroresDePlan({ nombre: ' ', objetivo: '' }), { nombre: 'Ingresá entre 1 y 200 caracteres.', objetivo: 'Ingresá entre 1 y 5000 caracteres.' });

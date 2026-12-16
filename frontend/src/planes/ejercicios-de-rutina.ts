@@ -1,4 +1,8 @@
 import { esRegistroConClaves } from '../validacion.ts';
+import { esDiaDeRutina, esDiasDeEntrenamiento } from './dias-de-rutina.ts';
+import {
+  CAMPOS_POR_TIPO, LIMITES, TIPOS_DE_MEDICION, type CampoDePrescripcion, type TipoDeMedicion,
+} from './limites-de-prescripcion.ts';
 
 export interface Ejercicio {
   id: number;
@@ -27,11 +31,15 @@ export interface ContextoDeRutina {
   alumnoId: number;
   planId: number;
   rutinaId: number;
+  diasDeEntrenamiento: number;
 }
 
 export interface DatosDeEjercicioDeRutina {
+  dia: number;
+  tipoDeMedicion: TipoDeMedicion;
   cantidadDeSeries: number;
-  repeticionesRecomendadas: number;
+  repeticionesRecomendadas: number | null;
+  duracionRecomendadaEnSegundos: number | null;
   pesoRecomendadoKg: number | null;
   descansoEnSegundos: number | null;
   rirRecomendado?: number | null;
@@ -58,44 +66,63 @@ export class ErrorDeEjercicioDeRutina extends Error {
   }
 }
 
+const NOMBRE_DE_LIMITE: Record<CampoDePrescripcion, string> = {
+  cantidadDeSeries: 'una cantidad de series',
+  repeticionesRecomendadas: 'una cantidad de repeticiones',
+  duracionRecomendadaEnSegundos: 'una duración en segundos',
+  pesoRecomendadoKg: 'un peso en kilos, con hasta dos decimales',
+  rirRecomendado: 'un RIR',
+  descansoEnSegundos: 'un descanso',
+};
+
+function textoDeLimite(campo: CampoDePrescripcion, valor: number): string {
+  return campo === 'descansoEnSegundos' ? formatearTiempoDeDescanso(valor) : String(valor);
+}
+
+function mensajeDeLimite(campo: CampoDePrescripcion, valor: unknown): string | undefined {
+  const { minimo, maximo, decimales } = LIMITES[campo];
+  const factor = 10 ** decimales;
+  const valido = typeof valor === 'number' && Number.isFinite(valor) && valor >= minimo && valor <= maximo &&
+    Math.round(valor * factor) / factor === valor;
+
+  return valido
+    ? undefined
+    : `Ingresá ${NOMBRE_DE_LIMITE[campo]} entre ${textoDeLimite(campo, minimo)} y ${textoDeLimite(campo, maximo)}.`;
+}
+
+const CAMPOS_DE_TIPO: CampoDePrescripcion[] = ['repeticionesRecomendadas', 'duracionRecomendadaEnSegundos', 'pesoRecomendadoKg'];
+
 export function obtenerErroresDeEjercicioDeRutina(datos: DatosDeEjercicioDeRutina): ErroresDeEjercicioDeRutina {
   const errores: ErroresDeEjercicioDeRutina = {};
+  const tipo = datos.tipoDeMedicion;
 
-  for (const clave of ['cantidadDeSeries', 'repeticionesRecomendadas'] as const) {
-    const valor = datos[clave];
+  if (!TIPOS_DE_MEDICION.includes(tipo)) {
+    errores.tipoDeMedicion = 'Elegí si el ejercicio se mide por repeticiones o por tiempo.';
 
-    if (!Number.isInteger(valor) || valor < 1) {
-      errores[clave] = 'Ingresá una cantidad entera mayor que cero.';
-    } else if (valor > 65535) {
-      errores[clave] = 'Revisá la cantidad de ' + (clave === 'cantidadDeSeries' ? 'series.' : 'repeticiones.');
+    return errores;
+  }
+
+  for (const campo of CAMPOS_POR_TIPO[tipo]) {
+    const valor = datos[campo];
+
+    if (LIMITES[campo].opcional && (valor === null || valor === undefined)) {
+      continue;
+    }
+
+    const mensaje = mensajeDeLimite(campo, valor);
+
+    if (mensaje) {
+      errores[campo] = mensaje;
     }
   }
 
-  const peso = datos.pesoRecomendadoKg;
-
-  if (peso !== null && (
-    !Number.isFinite(peso) ||
-    peso < 0 ||
-    peso > 999999.99 ||
-    Math.round(peso * 100) / 100 !== peso
-  )) {
-    errores.pesoRecomendadoKg = 'Ingresá un peso válido, con hasta dos decimales.';
-  }
-
-  if (datos.descansoEnSegundos !== null && (
-    !Number.isInteger(datos.descansoEnSegundos) ||
-    datos.descansoEnSegundos < 0 ||
-    datos.descansoEnSegundos > 65535
-  )) {
-    errores.descansoEnSegundos = 'Revisá el tiempo de descanso.';
-  }
-
-  if (datos.rirRecomendado !== undefined && datos.rirRecomendado !== null && (
-    !Number.isInteger(datos.rirRecomendado) ||
-    datos.rirRecomendado < 0 ||
-    datos.rirRecomendado > 65535
-  )) {
-    errores.rirRecomendado = 'Ingresá un RIR válido, entero y mayor o igual que cero.';
+  // Los campos de la otra medición no se envían: si llegan con valor, el ejercicio está mal armado.
+  for (const campo of CAMPOS_DE_TIPO.filter(item => !CAMPOS_POR_TIPO[tipo].includes(item))) {
+    if (datos[campo] !== null && datos[campo] !== undefined) {
+      errores[campo] = tipo === 'repeticiones'
+        ? 'Un ejercicio por repeticiones no lleva este dato.'
+        : 'Un ejercicio por tiempo no lleva este dato.';
+    }
   }
 
   return errores;
@@ -115,20 +142,23 @@ export function esEjercicio(valor: unknown): valor is Ejercicio {
     });
 }
 
-export function esEjercicioDeRutina(valor: unknown, rutinaId: number): valor is EjercicioDeRutina {
+export function esEjercicioDeRutina(valor: unknown, rutinaId: number, diasDeEntrenamiento: number): valor is EjercicioDeRutina {
   if (!esRegistroConClaves(valor, [
-    'id', 'rutinaId', 'ejercicioId', 'ejercicio', 'cantidadDeSeries',
-    'repeticionesRecomendadas', 'pesoRecomendadoKg', 'descansoEnSegundos', 'rirRecomendado',
+    'id', 'rutinaId', 'ejercicioId', 'ejercicio', 'dia', 'tipoDeMedicion', 'cantidadDeSeries',
+    'repeticionesRecomendadas', 'duracionRecomendadaEnSegundos', 'pesoRecomendadoKg', 'descansoEnSegundos', 'rirRecomendado',
   ])) {
     return false;
   }
 
   if (!esIdentificador(valor.id) ||
     valor.rutinaId !== rutinaId ||
+    !esDiaDeRutina(valor.dia, diasDeEntrenamiento) ||
     !esEjercicio(valor.ejercicio) ||
     valor.ejercicioId !== valor.ejercicio.id ||
+    typeof valor.tipoDeMedicion !== 'string' ||
     typeof valor.cantidadDeSeries !== 'number' ||
-    typeof valor.repeticionesRecomendadas !== 'number' ||
+    (valor.repeticionesRecomendadas !== null && typeof valor.repeticionesRecomendadas !== 'number') ||
+    (valor.duracionRecomendadaEnSegundos !== null && typeof valor.duracionRecomendadaEnSegundos !== 'number') ||
     (valor.pesoRecomendadoKg !== null && typeof valor.pesoRecomendadoKg !== 'number') ||
     (valor.descansoEnSegundos !== null && typeof valor.descansoEnSegundos !== 'number') ||
     (valor.rirRecomendado !== null && typeof valor.rirRecomendado !== 'number')
@@ -137,8 +167,11 @@ export function esEjercicioDeRutina(valor: unknown, rutinaId: number): valor is 
   }
 
   return Object.keys(obtenerErroresDeEjercicioDeRutina({
+    dia: valor.dia,
+    tipoDeMedicion: valor.tipoDeMedicion as TipoDeMedicion,
     cantidadDeSeries: valor.cantidadDeSeries,
     repeticionesRecomendadas: valor.repeticionesRecomendadas,
+    duracionRecomendadaEnSegundos: valor.duracionRecomendadaEnSegundos,
     pesoRecomendadoKg: valor.pesoRecomendadoKg,
     descansoEnSegundos: valor.descansoEnSegundos,
     rirRecomendado: valor.rirRecomendado,
@@ -180,7 +213,7 @@ async function pedir(
     });
   } catch {
     const mensaje = escribiendo
-      ? 'No se pudo confirmar el guardado. Volvé al listado y revisalo antes de intentar otra vez.'
+      ? 'No se pudo confirmar el cambio. Volvé a la rutina y revisalo antes de intentar otra vez.'
       : 'No se pudo consultar. Revisá la conexión.';
 
     throw new ErrorDeEjercicioDeRutina(mensaje, 0, escribiendo);
@@ -190,9 +223,15 @@ async function pedir(
     let mensaje = 'No se pudo completar la operación. Intentá nuevamente.';
 
     switch (respuesta.status) {
-      case 400:
-        mensaje = 'Revisá los datos del ejercicio.';
+      case 400: {
+        const cuerpoDeError: unknown = await respuesta.json().catch(() => null);
+        const erroresDeCampo = typeof cuerpoDeError === 'object' && cuerpoDeError !== null && 'erroresDeCampo' in cuerpoDeError ? cuerpoDeError.erroresDeCampo : null;
+        const errorDeDia = typeof erroresDeCampo === 'object' && erroresDeCampo !== null && 'dia' in erroresDeCampo ? erroresDeCampo.dia : null;
+
+        // Los errores del día se muestran con un texto propio; el resto de los 400 no expone el detalle del servidor.
+        mensaje = typeof errorDeDia === 'string' ? 'Elegí un día válido para el ejercicio.' : 'Revisá los datos del ejercicio.';
         break;
+      }
       case 401:
         mensaje = 'Tu sesión venció. Volvé a iniciar sesión.';
         break;
@@ -207,6 +246,14 @@ async function pedir(
     throw new ErrorDeEjercicioDeRutina(mensaje, respuesta.status, escribiendo && respuesta.status >= 500);
   }
 
+  if (metodo === 'DELETE') {
+    if (respuesta.status !== 204) {
+      respuestaInvalida(true);
+    }
+
+    return null;
+  }
+
   if (respuesta.status !== (metodo === 'POST' ? 201 : 200)) {
     respuestaInvalida(escribiendo);
   }
@@ -215,7 +262,7 @@ async function pedir(
 }
 
 function rutaDeLaRutina(contexto: ContextoDeRutina) {
-  if (![contexto.alumnoId, contexto.planId, contexto.rutinaId].every(esIdentificador)) {
+  if (![contexto.alumnoId, contexto.planId, contexto.rutinaId].every(esIdentificador) || !esDiasDeEntrenamiento(contexto.diasDeEntrenamiento)) {
     throw new ErrorDeEjercicioDeRutina('Seleccioná una rutina válida.');
   }
 
@@ -246,7 +293,7 @@ export async function buscarEjercicios(filtros: FiltrosDeEjercicios, senal: Abor
 export async function consultarEjerciciosDeRutina(contexto: ContextoDeRutina, senal: AbortSignal): Promise<EjercicioDeRutina[]> {
   const valor = await pedir(rutaDeLaRutina(contexto), senal);
 
-  if (!Array.isArray(valor) || !valor.every(elemento => esEjercicioDeRutina(elemento, contexto.rutinaId))) {
+  if (!Array.isArray(valor) || !valor.every(elemento => esEjercicioDeRutina(elemento, contexto.rutinaId, contexto.diasDeEntrenamiento))) {
     respuestaInvalida();
   }
 
@@ -262,26 +309,30 @@ export async function guardarEjercicioDeRutina(
 ): Promise<EjercicioDeRutina> {
   if (!esIdentificador(ejercicioId) ||
     (elementoId !== undefined && !esIdentificador(elementoId)) ||
+    !esDiaDeRutina(datos.dia, contexto.diasDeEntrenamiento) ||
     Object.keys(obtenerErroresDeEjercicioDeRutina(datos)).length
   ) {
     throw new ErrorDeEjercicioDeRutina('Revisá las indicaciones del ejercicio.');
   }
 
-  const { cantidadDeSeries, repeticionesRecomendadas, pesoRecomendadoKg, descansoEnSegundos, rirRecomendado } = datos;
-  // Omitir el RIR conserva el valor anterior; enviarlo como null lo borra.
+  const { dia, tipoDeMedicion, cantidadDeSeries, repeticionesRecomendadas, duracionRecomendadaEnSegundos, pesoRecomendadoKg, descansoEnSegundos, rirRecomendado } = datos;
+  // RIR y descanso son obligatorios, y el día también: el backend exige el cuerpo completo en POST y PUT.
   const indicaciones = {
+    dia,
+    tipoDeMedicion,
     cantidadDeSeries,
     repeticionesRecomendadas,
+    duracionRecomendadaEnSegundos,
     pesoRecomendadoKg,
     descansoEnSegundos,
-    ...(rirRecomendado !== undefined ? { rirRecomendado } : {}),
+    rirRecomendado: rirRecomendado ?? null,
   };
   const ruta = rutaDeLaRutina(contexto) + (elementoId === undefined ? '' : '/' + elementoId);
   const metodo = elementoId === undefined ? 'POST' : 'PUT';
   const cuerpo = elementoId === undefined ? { ejercicioId, ...indicaciones } : indicaciones;
   const valor = await pedir(ruta, senal, metodo, cuerpo);
 
-  if (!esEjercicioDeRutina(valor, contexto.rutinaId) ||
+  if (!esEjercicioDeRutina(valor, contexto.rutinaId, contexto.diasDeEntrenamiento) ||
     valor.ejercicioId !== ejercicioId ||
     (elementoId !== undefined && valor.id !== elementoId) ||
     Object.keys(indicaciones).some(clave =>
@@ -294,11 +345,27 @@ export async function guardarEjercicioDeRutina(
   return valor;
 }
 
+export async function eliminarEjercicioDeRutina(
+  contexto: ContextoDeRutina,
+  elementoId: number,
+  senal: AbortSignal,
+): Promise<void> {
+  if (!esIdentificador(elementoId)) {
+    throw new ErrorDeEjercicioDeRutina('Seleccioná un ejercicio válido de la rutina.');
+  }
+
+  await pedir(rutaDeLaRutina(contexto) + '/' + elementoId, senal, 'DELETE');
+}
+
 export function resumenDeEjercicioDeRutina(elemento: DatosDeEjercicioDeRutina): string {
-  return `${elemento.cantidadDeSeries} × ${elemento.repeticionesRecomendadas}` +
+  if (elemento.tipoDeMedicion === 'duracion') {
+    return `${elemento.cantidadDeSeries} × ${elemento.duracionRecomendadaEnSegundos} s`;
+  }
+
+  return `${elemento.cantidadDeSeries} × ${elemento.repeticionesRecomendadas} repeticiones` +
     (elemento.pesoRecomendadoKg === null
       ? ''
-      : ` · ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(elemento.pesoRecomendadoKg)} kg`);
+      : ` · peso ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(elemento.pesoRecomendadoKg)} kg`);
 }
 
 export function formatearTiempoDeDescanso(segundos: number): string {

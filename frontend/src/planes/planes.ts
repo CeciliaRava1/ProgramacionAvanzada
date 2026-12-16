@@ -1,9 +1,18 @@
+import { esFechaIso } from './fechas-del-plan.ts';
+import { esDiasPorSemana } from './dias-por-semana.ts';
+
 export interface PlanDeEntrenamiento {
   id: number;
   alumnoId: number;
   nombre: string;
   objetivo: string;
+  fechaDeInicio: string | null;
+  vencimiento: string | null;
+  diasPorSemana: number | null;
+  entrenadorId: number | null;
 }
+
+const CLAVES_DE_PLAN = ['id', 'alumnoId', 'nombre', 'objetivo', 'fechaDeInicio', 'vencimiento', 'diasPorSemana', 'entrenadorId'];
 
 export interface DatosDePlan { nombre: string; objetivo: string; }
 export type ErroresDePlan = Partial<Record<keyof DatosDePlan, string>>;
@@ -27,8 +36,10 @@ function esIdentificador(valor: unknown): valor is number {
 export function esPlan(valor: unknown, alumnoId: number): valor is PlanDeEntrenamiento {
   if (typeof valor !== 'object' || valor === null || Array.isArray(valor)) return false;
   const plan = valor as Record<string, unknown>;
-  return Object.keys(plan).length === 4 && Object.keys(plan).every((clave) => ['id', 'alumnoId', 'nombre', 'objetivo'].includes(clave)) &&
+  return Object.keys(plan).length === CLAVES_DE_PLAN.length && Object.keys(plan).every((clave) => CLAVES_DE_PLAN.includes(clave)) &&
     esIdentificador(plan.id) && plan.alumnoId === alumnoId && typeof plan.nombre === 'string' && typeof plan.objetivo === 'string' &&
+    (plan.fechaDeInicio === null || esFechaIso(plan.fechaDeInicio)) && (plan.vencimiento === null || esFechaIso(plan.vencimiento)) &&
+    (plan.diasPorSemana === null || esDiasPorSemana(plan.diasPorSemana)) && (plan.entrenadorId === null || esIdentificador(plan.entrenadorId)) &&
     Object.keys(obtenerErroresDePlan({ nombre: plan.nombre, objetivo: plan.objetivo })).length === 0;
 }
 
@@ -55,7 +66,7 @@ async function pedir(alumnoId: number, senal: AbortSignal, metodo: 'GET' | 'POST
     respuesta.status === 401 ? 'Tu sesión venció. Volvé a iniciar sesión.' :
       respuesta.status === 403 ? 'No tenés permiso para acceder a los planes de este alumno.' :
         respuesta.status === 404 ? 'El plan ya no está disponible.' :
-          respuesta.status === 409 ? 'El alumno ya tiene un plan.' :
+          respuesta.status === 409 ? 'El alumno ya tiene un plan vigente.' :
             respuesta.status === 400 ? 'Revisá el nombre, el objetivo y el alumno seleccionado.' :
               'No se pudo completar la operación con los planes. Intentá nuevamente.', respuesta.status,
   );

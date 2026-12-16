@@ -1,12 +1,16 @@
+import type { VinculoDelAlumno } from '../planes/avisos-del-alumno.ts';
 import { useEffect, useRef, useState } from 'react';
 import { ListaDeEntrenadores } from './ListaDeEntrenadores.tsx';
-import { obtenerEstadoDelAlumno, responderSolicitud, type EstadoDelAlumno } from './solicitudes-de-entrenador.ts';
+import { cancelarSolicitud, obtenerEstadoDelAlumno, type EstadoDelAlumno } from './solicitudes-de-entrenador.ts';
+import { finalizarVinculacionComoAlumno } from './vinculacion.ts';
+import { DialogoDeFinalizarVinculacion } from './DialogoDeFinalizarVinculacion.tsx';
 import { formatearTurnos } from './turnos.ts';
 
-export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista, alCambiarPuedeElegir }: {
+export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista, alCambiarVinculo }: {
   mostrarLista: boolean;
   alCambiarMostrarLista: (mostrar: boolean) => void;
-  alCambiarPuedeElegir: (puedeElegir: boolean) => void;
+  /** Avisa el estado del vínculo con el entrenador ('desconocido' mientras se consulta o si falla). */
+  alCambiarVinculo: (vinculo: VinculoDelAlumno) => void;
 }) {
   const [vinculacion, setVinculacion] = useState<EstadoDelAlumno | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -15,6 +19,8 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
   const [mensajeDeAccion, setMensajeDeAccion] = useState('');
   const [accionFallida, setAccionFallida] = useState(false);
   const [intento, setIntento] = useState(0);
+  const [finalizarAbierto, setFinalizarAbierto] = useState(false);
+  const [errorDeFinalizar, setErrorDeFinalizar] = useState('');
   const operacion = useRef<AbortController | null>(null);
   const hayInteraccion = useRef(false);
   useEffect(() => () => operacion.current?.abort(), []);
@@ -28,7 +34,7 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
       (valor) => {
         if (!controlador.signal.aborted) {
           setVinculacion(valor);
-          alCambiarPuedeElegir(valor.estado === 'sin_asignar');
+          alCambiarVinculo(valor.estado);
 
           if (valor.estado !== 'sin_asignar') {
             alCambiarMostrarLista(false);
@@ -38,7 +44,7 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
       (error: unknown) => {
         if (!controlador.signal.aborted) {
           setVinculacion(null);
-          alCambiarPuedeElegir(false);
+          alCambiarVinculo('desconocido');
           setErrorDeCarga(error instanceof Error ? error.message : 'No se pudo consultar el estado.');
         }
       },
@@ -58,7 +64,7 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
       controlador.abort();
       document.removeEventListener('visibilitychange', retomar);
     };
-  }, [intento, mostrarLista, alCambiarPuedeElegir, alCambiarMostrarLista]);
+  }, [intento, mostrarLista, alCambiarVinculo, alCambiarMostrarLista]);
 
   useEffect(() => {
     if (mostrarLista) {
@@ -93,7 +99,7 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
     setAccionFallida(false);
 
     try {
-      await responderSolicitud(id, 'cancelar', controlador.signal);
+      await cancelarSolicitud(id, controlador.signal);
 
       if (!controlador.signal.aborted) {
         setVinculacion(null);
@@ -114,6 +120,46 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
     }
   }
 
+  async function finalizar() {
+    if (operacion.current) {
+      return;
+    }
+
+    hayInteraccion.current = true;
+    const controlador = new AbortController();
+    operacion.current = controlador;
+    setOcupado(true);
+    setErrorDeFinalizar('');
+
+    try {
+      await finalizarVinculacionComoAlumno(controlador.signal);
+
+      if (!controlador.signal.aborted) {
+        setFinalizarAbierto(false);
+        setAccionFallida(false);
+        setMensajeDeAccion('La vinculación con tu entrenador fue finalizada.');
+      }
+    } catch (error: unknown) {
+      if (!controlador.signal.aborted) {
+        setErrorDeFinalizar(error instanceof Error ? error.message : 'No se pudo finalizar la vinculación.');
+      }
+    } finally {
+      operacion.current = null;
+
+      if (!controlador.signal.aborted) {
+        setOcupado(false);
+        setIntento((valor) => valor + 1);
+      }
+    }
+  }
+
+  function cerrarFinalizacion() {
+    if (!ocupado) {
+      setFinalizarAbierto(false);
+      setErrorDeFinalizar('');
+    }
+  }
+
   if (errorDeCarga) {
     return (
       <div className="tarjeta-de-superficie p-6 sm:p-8">
@@ -121,7 +167,7 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
         <button
           type="button"
           onClick={() => setIntento((valor) => valor + 1)}
-          className="mt-4 min-h-11 w-full cursor-pointer rounded-field bg-brand p-3 font-semibold text-brand-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="primary mt-4 w-full"
         >Reintentar</button>
       </div>
     );
@@ -136,7 +182,7 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
       <div>
         <ListaDeEntrenadores alSolicitar={() => {
           setVinculacion(null);
-          alCambiarPuedeElegir(false);
+          alCambiarVinculo('desconocido');
           alCambiarMostrarLista(false);
           setMensajeDeAccion('');
           setIntento((valor) => valor + 1);
@@ -160,8 +206,8 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
                 setMensajeDeAccion('');
                 alCambiarMostrarLista(true);
               }}
-              className="mt-6 min-h-12 w-full cursor-pointer rounded-field bg-brand px-5 py-3 font-semibold text-brand-foreground outline-hidden hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-60 sm:w-auto"
-            >Ver entrenadores <span aria-hidden="true" className="ml-5">→</span></button>
+              className="primary mt-6 w-full sm:w-auto"
+            >Ver entrenadores <span aria-hidden="true">→</span></button>
           </div>
         )
         : (
@@ -172,8 +218,27 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
             <h3 id="titulo-del-entrenador-del-alumno" tabIndex={-1} className="text-xl font-semibold">
               {vinculacion.estado === 'pendiente' ? 'Pendiente de aceptación' : 'Mi entrenador'}
             </h3>
-            <p className="mt-5 text-lg">{vinculacion.entrenador.nombre} {vinculacion.entrenador.apellido}</p>
+            <p className="mt-4 text-lg">{vinculacion.entrenador.nombre} {vinculacion.entrenador.apellido}</p>
             {vinculacion.entrenador.horario.length > 0 && <p className="mt-2 text-sm text-muted">Horario: {formatearTurnos(vinculacion.entrenador.horario)}</p>}
+            {vinculacion.estado === 'asignado' &&
+              (
+                <div className="mt-6">
+                  <button
+                    type="button"
+                    onClick={() => { setErrorDeFinalizar(''); setFinalizarAbierto(true); }}
+                    disabled={ocupado || cargando}
+                    className="text-button peligro"
+                  >Finalizar vinculación</button>
+                  <DialogoDeFinalizarVinculacion
+                    abierto={finalizarAbierto}
+                    descripcion={`Dejarás de estar vinculado con ${vinculacion.entrenador.nombre} ${vinculacion.entrenador.apellido}. Se conservan tu plan y tus entrenamientos, pero tu entrenador pierde el acceso.`}
+                    ocupado={ocupado}
+                    error={errorDeFinalizar}
+                    alCerrar={cerrarFinalizacion}
+                    alConfirmar={finalizar}
+                  />
+                </div>
+              )}
             {vinculacion.estado === 'pendiente' &&
               (
                 <div className="mt-6">

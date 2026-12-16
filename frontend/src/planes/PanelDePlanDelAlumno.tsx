@@ -6,14 +6,21 @@ import {
   crearPlan, modificarPlan, eliminarPlan, consultarPlanes, obtenerErroresDePlan,
   type PlanDeEntrenamiento, type ErroresDePlan,
 } from './planes.ts';
+import { estaVencido, hoyComoFecha } from './fechas-del-plan.ts';
+import { DatosDeVigenciaDelPlan } from './DatosDeVigenciaDelPlan.tsx';
 import { PanelDeRutinas } from './PanelDeRutinas.tsx';
+import { finalizarVinculacionComoEntrenador } from '../entrenadores/vinculacion.ts';
+import { DialogoDeFinalizarVinculacion } from '../entrenadores/DialogoDeFinalizarVinculacion.tsx';
+import { EntrenamientosDelAlumno } from '../entrenamientos/EntrenamientosDelAlumno.tsx';
+import { MetricasDelAlumno } from '../entrenamientos/MetricasDelAlumno.tsx';
 
 /** Plan del alumno (uno por alumno) y, debajo, sus rutinas; lo gestiona el entrenador asignado. */
-export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado }: {
+export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado, alFinalizarVinculacion }: {
   alumno: AlumnoAsignado;
   ruta: RutaDelEntrenador;
   alNavegar: NavegarEntrenador;
   alCambiarOcupado: (ocupado: boolean) => void;
+  alFinalizarVinculacion: () => void;
 }) {
   const [planes, setPlanes] = useState<PlanDeEntrenamiento[] | null>(null);
   const [cargando, setCargando] = useState(true),
@@ -26,6 +33,8 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
     [fallo, setFallo] = useState(false);
   const [idEnEdicion, setIdEnEdicion] = useState<number | null>(null),
     [idAEliminar, setIdAEliminar] = useState<number | null>(null);
+  const [finalizarAbierto, setFinalizarAbierto] = useState(false),
+    [errorDeFinalizar, setErrorDeFinalizar] = useState('');
   const abierto = useRef('');
   const operacion = useRef<AbortController | null>(null);
   useEffect(() => () => {
@@ -84,8 +93,10 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
     setFallo(false);
 
     if (ruta.pantalla === 'formulario-de-plan') {
-      setIdEnEdicion(planes[0]?.id ?? null);
-      setDatos({ nombre: planes[0]?.nombre ?? '', objetivo: planes[0]?.objetivo ?? '' });
+      // Un plan vencido se conserva como histórico: crear de nuevo es una renovación.
+      const vigente = planes[0] && !estaVencido(planes[0].vencimiento, hoyComoFecha()) ? planes[0] : undefined;
+      setIdEnEdicion(vigente?.id ?? null);
+      setDatos({ nombre: vigente?.nombre ?? '', objetivo: vigente?.objetivo ?? '' });
     } else {
       setIdAEliminar(planes[0]?.id ?? null);
     }
@@ -96,7 +107,7 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
 
-    if (operacion.current || cargando || errorDeCarga || planes === null || (idEnEdicion === null && planes.length !== 0)) {
+    if (operacion.current || cargando || errorDeCarga || planes === null || (idEnEdicion === null && hayPlanVigente)) {
       return;
     }
 
@@ -180,7 +191,49 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
     }
   }
 
+  async function finalizarVinculacion() {
+    if (operacion.current || cargando || errorDeCarga) {
+      return;
+    }
+
+    const controlador = new AbortController();
+    operacion.current = controlador;
+    setGuardando(true);
+    alCambiarOcupado(true);
+    setErrorDeFinalizar('');
+
+    try {
+      await finalizarVinculacionComoEntrenador(alumno.id, controlador.signal);
+
+      if (!controlador.signal.aborted) {
+        setFinalizarAbierto(false);
+        alCambiarOcupado(false);
+        alFinalizarVinculacion();
+      }
+    } catch (error: unknown) {
+      if (!controlador.signal.aborted) {
+        setErrorDeFinalizar(error instanceof Error ? error.message : 'No se pudo finalizar la vinculación.');
+      }
+    } finally {
+      operacion.current = null;
+
+      if (!controlador.signal.aborted) {
+        setGuardando(false);
+        alCambiarOcupado(false);
+      }
+    }
+  }
+
+  function cerrarFinalizacion() {
+    if (!guardando) {
+      setFinalizarAbierto(false);
+      setErrorDeFinalizar('');
+    }
+  }
+
   const plan = planes?.[0],
+    vencido = plan !== undefined && estaVencido(plan.vencimiento, hoyComoFecha()),
+    hayPlanVigente = plan !== undefined && !vencido,
     formulario = ruta.pantalla === 'formulario-de-plan',
     eliminando = ruta.pantalla === 'eliminar-plan',
     resumen = ruta.pantalla === 'alumno';
@@ -223,7 +276,7 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
         <p className="etiqueta-de-seccion">Plan de entrenamiento</p>
         <div className="encabezado-del-plan">
           <h2>{plan.nombre}</h2>
-          <button
+          {!vencido && <button
             type="button"
             className="icon-button"
             aria-label="Editar plan"
@@ -231,14 +284,25 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
             onClick={() => alNavegar({ pantalla: 'formulario-de-plan', alumnoId: alumno.id })}
           >
             <Icono nombre="editar" />
-          </button>
+          </button>}
         </div>
         <p className="objetivo-del-plan">{plan.objetivo}</p>
+        <DatosDeVigenciaDelPlan fechaDeInicio={plan.fechaDeInicio} vencimiento={plan.vencimiento} />
+        {vencido &&
+          <div className="notice">
+            <p className="muted small">Este plan está vencido y se conserva como histórico.</p>
+            <button
+              type="button"
+              className="primary"
+              disabled={cargando || guardando}
+              onClick={() => alNavegar({ pantalla: 'formulario-de-plan', alumnoId: alumno.id })}
+            ><Icono nombre="mas" />Crear nuevo plan</button>
+          </div>}
         <details className="opciones-del-plan">
           <summary><Icono nombre="abajo" />Más opciones del plan</summary>
           <button
             type="button"
-            className="text-button danger"
+            className="text-button peligro"
             disabled={cargando}
             onClick={() => alNavegar({ pantalla: 'eliminar-plan', alumnoId: alumno.id })}
           >Eliminar plan</button>
@@ -288,14 +352,14 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
             {erroresDeCampo[campo] && <p id={'plan-' + campo + '-error'} className="field-error">{erroresDeCampo[campo]}</p>}
           </div>)}
         </fieldset>
-        {idEnEdicion === null && planes.length > 0 &&
+        {idEnEdicion === null && hayPlanVigente &&
           <p role="alert" className="notice text-danger">Ya hay un plan. Volvé al alumno para consultar el resultado antes de guardar otra vez.</p>}
         <div className="form-actions">
           <button type="button" className="secondary" disabled={guardando} onClick={volver}>Cancelar</button>
           <button
             type="submit"
             className="primary"
-            disabled={guardando || cargando || Boolean(errorDeCarga) || idEnEdicion === null && planes.length > 0}
+            disabled={guardando || cargando || Boolean(errorDeCarga) || idEnEdicion === null && hayPlanVigente}
           >
             {guardando ? 'Guardando…' : 'Guardar plan'}
           </button>
@@ -324,10 +388,30 @@ export function PanelDePlanDelAlumno({ alumno, ruta, alNavegar, alCambiarOcupado
         nombreDelAlumno={nombreDelAlumno}
         planId={plan.id}
         nombreDelPlan={plan.nombre}
+        diasPorSemana={plan.diasPorSemana}
         deshabilitado={cargando || guardando || Boolean(errorDeCarga)}
         ruta={ruta}
         alNavegar={alNavegar}
         alCambiarGuardando={alCambiarOcupado}
       />}
+    {resumen && <MetricasDelAlumno alumnoId={alumno.id} />}
+    {resumen && <EntrenamientosDelAlumno alumnoId={alumno.id} />}
+    {resumen &&
+      <div className="zona-de-peligro">
+        <button
+          type="button"
+          className="text-button peligro"
+          disabled={guardando || cargando || Boolean(errorDeCarga)}
+          onClick={() => { setErrorDeFinalizar(''); setFinalizarAbierto(true); }}
+        ><Icono nombre="salir" />Finalizar vinculación</button>
+        <DialogoDeFinalizarVinculacion
+          abierto={finalizarAbierto}
+          descripcion={`${nombreDelAlumno} dejará de estar vinculado con vos. Se conservan su plan y sus entrenamientos, pero dejás de tener acceso.`}
+          ocupado={guardando}
+          error={errorDeFinalizar}
+          alCerrar={cerrarFinalizacion}
+          alConfirmar={finalizarVinculacion}
+        />
+      </div>}
   </section>;
 }

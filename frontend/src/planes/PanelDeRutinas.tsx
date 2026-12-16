@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { crearRutina, modificarRutina, consultarRutinas, ErrorDeRutina, type Rutina, type DatosDeRutina } from './rutinas.ts';
+import {
+  crearRutina, modificarRutina, consultarRutinas, ajustarDiasDeRutina, eliminarRutina, ErrorDeRutina, type Rutina, type DatosDeRutina,
+} from './rutinas.ts';
 import { EditorDeRutina } from './EditorDeRutina.tsx';
 import { PanelDeEjerciciosDeRutina } from './PanelDeEjerciciosDeRutina.tsx';
+import { DialogoDeEliminarRutina } from './DialogoDeEliminarRutina.tsx';
 import type { RutaDelEntrenador, NavegarEntrenador } from '../entrenadores/navegacion-del-entrenador.ts';
+import { Aviso } from '../interfaz/Aviso.tsx';
 import { Icono } from '../interfaz/Icono.tsx';
 
-export function PanelDeRutinas({ alumnoId, nombreDelAlumno, planId, nombreDelPlan, deshabilitado, ruta, alNavegar, alCambiarGuardando }: {
+export function PanelDeRutinas({ alumnoId, nombreDelAlumno, planId, nombreDelPlan, diasPorSemana, deshabilitado, ruta, alNavegar, alCambiarGuardando }: {
   alumnoId: number;
   nombreDelAlumno: string;
   planId: number;
   nombreDelPlan: string;
+  diasPorSemana: number | null;
   deshabilitado: boolean;
   ruta: RutaDelEntrenador;
   alNavegar: NavegarEntrenador;
@@ -22,6 +27,9 @@ export function PanelDeRutinas({ alumnoId, nombreDelAlumno, planId, nombreDelPla
   const [guardando, setGuardando] = useState(false),
     [mensaje, setMensaje] = useState(''),
     [incierto, setIncierto] = useState(false);
+  const [errorDeAccion, setErrorDeAccion] = useState(''),
+    [confirmandoEliminacion, setConfirmandoEliminacion] = useState(false),
+    [errorDeEliminacion, setErrorDeEliminacion] = useState('');
   const operacion = useRef<AbortController | null>(null);
   useEffect(() => () => {
     operacion.current?.abort();
@@ -108,6 +116,68 @@ export function PanelDeRutinas({ alumnoId, nombreDelAlumno, planId, nombreDelPla
     }
   }
 
+  /** Ajustar y eliminar comparten la operación en curso con guardar: solo corre una a la vez. */
+  async function ejecutarCambio(cambio: (controlador: AbortController) => Promise<void>, alFallar: (mensaje: string) => void) {
+    if (operacion.current || deshabilitado || cargando || errorDeCarga || rutinas === null || incierto || !seleccionada) {
+      return;
+    }
+
+    const controlador = new AbortController();
+    operacion.current = controlador;
+    setGuardando(true);
+    alCambiarGuardando(true);
+
+    try {
+      await cambio(controlador);
+    } catch (error: unknown) {
+      if (!controlador.signal.aborted) {
+        alFallar(error instanceof Error ? error.message : 'No se pudo completar el cambio de la rutina.');
+      }
+    } finally {
+      operacion.current = null;
+
+      if (!controlador.signal.aborted) {
+        setGuardando(false);
+        alCambiarGuardando(false);
+        setCargando(true);
+        setIntento(valor => valor + 1);
+      }
+    }
+  }
+
+  function ajustar() {
+    if (!seleccionada || diasPorSemana === null) {
+      return;
+    }
+
+    const dias = diasPorSemana;
+    setMensaje('');
+    setErrorDeAccion('');
+    void ejecutarCambio(async controlador => {
+      await ajustarDiasDeRutina(alumnoId, planId, seleccionada.id, controlador.signal);
+
+      if (!controlador.signal.aborted) {
+        setMensaje(`Rutina ajustada a ${dias} días.`);
+      }
+    }, setErrorDeAccion);
+  }
+
+  function eliminar() {
+    if (!seleccionada) {
+      return;
+    }
+
+    setErrorDeEliminacion('');
+    void ejecutarCambio(async controlador => {
+      await eliminarRutina(alumnoId, planId, seleccionada.id, controlador.signal);
+
+      if (!controlador.signal.aborted) {
+        setConfirmandoEliminacion(false);
+        alNavegar({ pantalla: 'alumno', alumnoId });
+      }
+    }, setErrorDeEliminacion);
+  }
+
   const noDisponible = deshabilitado || cargando || Boolean(errorDeCarga),
     resumen = ruta.pantalla === 'alumno',
     formulario = ruta.pantalla === 'formulario-de-rutina';
@@ -119,13 +189,18 @@ export function PanelDeRutinas({ alumnoId, nombreDelAlumno, planId, nombreDelPla
         <button
           type="button"
           className="primary"
-          disabled={noDisponible || rutinas === null}
+          disabled={noDisponible || rutinas === null || diasPorSemana === null}
+          aria-describedby={diasPorSemana === null ? 'motivo-sin-dias' : undefined}
           onClick={() => {
             setMensaje('');
             alNavegar({ pantalla: 'formulario-de-rutina', alumnoId });
           }}
         ><Icono nombre="mas" />Crear rutina</button>
       </div>}
+    {resumen && diasPorSemana === null &&
+      <Aviso tono="informacion" titulo="Todavía no podés crear la rutina">
+        <p id="motivo-sin-dias">El alumno no eligió cuántos días por semana entrena. Pedile que los elija desde su inicio; después vas a poder cargarla.</p>
+      </Aviso>}
     {cargando && rutinas === null && <p role="status" className="notice muted">Consultando rutinas…</p>}
     {errorDeCarga &&
       <div className="notice">
@@ -153,6 +228,7 @@ export function PanelDeRutinas({ alumnoId, nombreDelAlumno, planId, nombreDelPla
             <span className="row-copy">
               <span className="row-title">{rutina.nombre}</span>
               {rutina.descripcion && <span className="row-meta">{rutina.descripcion}</span>}
+              <span className="row-meta">Días de entrenamiento: {rutina.diasDeEntrenamiento}</span>
             </span>
             <Icono nombre="flecha" />
           </button>
@@ -204,10 +280,47 @@ export function PanelDeRutinas({ alumnoId, nombreDelAlumno, planId, nombreDelPla
           </button>
         </header>
         {seleccionada.descripcion && <p className="descripcion-de-la-rutina">{seleccionada.descripcion}</p>}
+        <p className="row-meta">Días de entrenamiento: {seleccionada.diasDeEntrenamiento}</p>
+        {diasPorSemana === null
+          ? <p role="status" className="notice muted">El alumno todavía no eligió sus días.</p>
+          : diasPorSemana === seleccionada.diasDeEntrenamiento && <p className="row-meta">La rutina ya tiene los días que eligió el alumno.</p>}
+        <div className="form-actions en-linea">
+          <button
+            type="button"
+            className="secondary"
+            disabled={noDisponible || guardando || diasPorSemana === null || diasPorSemana === seleccionada.diasDeEntrenamiento}
+            onClick={ajustar}
+          >Ajustar a los días del alumno</button>
+        </div>
+        {errorDeAccion && <p role="alert" className="notice text-danger">{errorDeAccion}</p>}
+        <div className="mt-6">
+          <button
+            type="button"
+            className="text-button peligro"
+            disabled={noDisponible || guardando}
+            onClick={() => {
+              setErrorDeEliminacion('');
+              setConfirmandoEliminacion(true);
+            }}
+          >Eliminar rutina</button>
+        </div>
         {mensaje && <p role="status" className="notice text-brand">{mensaje}</p>}
+        <DialogoDeEliminarRutina
+          abierto={confirmandoEliminacion}
+          nombreDeLaRutina={seleccionada.nombre}
+          ocupado={guardando}
+          error={errorDeEliminacion}
+          alCerrar={() => {
+            if (!guardando) {
+              setConfirmandoEliminacion(false);
+              setErrorDeEliminacion('');
+            }
+          }}
+          alConfirmar={eliminar}
+        />
         <PanelDeEjerciciosDeRutina
           key={seleccionada.id}
-          contexto={{ alumnoId, planId, rutinaId: seleccionada.id }}
+          contexto={{ alumnoId, planId, rutinaId: seleccionada.id, diasDeEntrenamiento: seleccionada.diasDeEntrenamiento }}
           nombreDelAlumno={nombreDelAlumno}
           nombreDeLaRutina={seleccionada.nombre}
           deshabilitado={noDisponible || guardando}

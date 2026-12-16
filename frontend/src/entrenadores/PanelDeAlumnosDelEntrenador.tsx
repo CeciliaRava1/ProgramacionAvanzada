@@ -4,6 +4,7 @@ import { PanelDeSolicitudes } from './PanelDeSolicitudes.tsx';
 import { PanelDePlanDelAlumno } from '../planes/PanelDePlanDelAlumno.tsx';
 import type { RutaDelEntrenador, NavegarEntrenador } from './navegacion-del-entrenador.ts';
 import { Icono } from '../interfaz/Icono.tsx';
+import { consultarDatosFaltantesDeAlumnos, textosDeDatosFaltantes, type DatosFaltantesDelAlumno } from './datos-faltantes-de-alumnos.ts';
 
 export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado }: {
   ruta: RutaDelEntrenador;
@@ -15,11 +16,29 @@ export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado 
     [error, setError] = useState(''),
     [intento, setIntento] = useState(0);
   const [cantidadDeSolicitudes, setCantidadDeSolicitudes] = useState<number | null>(null);
+  const [faltantes, setFaltantes] = useState<Map<number, DatosFaltantesDelAlumno>>(new Map());
   const alAceptar = useCallback(() => setIntento(valor => valor + 1), []);
+  const alFinalizarVinculacion = useCallback(() => {
+    alNavegar({ pantalla: 'alumnos' });
+    setIntento(valor => valor + 1);
+  }, [alNavegar]);
   useEffect(() => {
     const controlador = new AbortController();
     setCargando(true);
     setError('');
+    // Los avisos son un complemento: si fallan, la lista se muestra igual, sin ellos.
+    consultarDatosFaltantesDeAlumnos(controlador.signal).then(
+      valor => {
+        if (!controlador.signal.aborted) {
+          setFaltantes(new Map(valor.map(dato => [dato.alumnoId, dato])));
+        }
+      },
+      () => {
+        if (!controlador.signal.aborted) {
+          setFaltantes(new Map());
+        }
+      },
+    );
     obtenerAlumnosAsignados(controlador.signal).then(
       valor => {
         if (!controlador.signal.aborted) {
@@ -60,6 +79,7 @@ export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado 
         ruta={ruta}
         alNavegar={alNavegar}
         alCambiarOcupado={alCambiarOcupado}
+        alFinalizarVinculacion={alFinalizarVinculacion}
       />;
     }
 
@@ -69,7 +89,7 @@ export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado 
       {cargando
         ? <p role="status" className="notice muted">Consultando alumno…</p>
         : <p role="alert" className="notice text-danger">{error || 'Este alumno no está disponible entre tus alumnos vinculados.'}</p>}
-      {error && <button className="secondary" onClick={alAceptar}>Reintentar</button>}
+      {error && <button type="button" className="secondary" onClick={alAceptar}>Reintentar</button>}
     </>;
   }
 
@@ -95,12 +115,13 @@ export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado 
       {error &&
         <div className="notice">
           <p className="text-danger" role="alert">{error}</p>
-          <button className="secondary" disabled={cargando} onClick={alAceptar}>Reintentar</button>
+          <button type="button" className="secondary" disabled={cargando} onClick={alAceptar}>Reintentar</button>
         </div>}
       {!cargando && alumnos?.length === 0 &&
         <div className="empty">
           <h2>Todavía no tenés alumnos vinculados</h2>
-          <p>Las solicitudes de alumnos se reciben en Solicitudes.</p>
+          <p>Cuando un alumno te elija, su solicitud aparece en Solicitudes. Al aceptarla, vas a poder armarle el plan.</p>
+          <button type="button" className="secondary" onClick={() => alNavegar({ pantalla: 'solicitudes' })}>Ver solicitudes</button>
         </div>}
       {alumnos &&
         <ul className="list" aria-label="Alumnos vinculados">
@@ -114,7 +135,14 @@ export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado 
                 {alumno.nombre.slice(0, 1)}
                 {alumno.apellido.slice(0, 1)}
               </span>
-              <span className="row-copy"><span className="row-title">{alumno.nombre} {alumno.apellido}</span></span>
+              <span className="row-copy">
+                <span className="row-title">{alumno.nombre} {alumno.apellido}</span>
+                {faltantes.has(alumno.id) &&
+                  (faltantes.get(alumno.id)!.faltantes.length === 0
+                    ? <span className="row-meta">Plan y rutina al día</span>
+                    : textosDeDatosFaltantes(faltantes.get(alumno.id)!).map(({ texto, delEntrenador }) =>
+                      <span key={texto} className={'row-meta' + (delEntrenador ? ' falta' : '')}>{texto}</span>))}
+              </span>
               <Icono nombre="flecha" />
             </button>
           </li>)}

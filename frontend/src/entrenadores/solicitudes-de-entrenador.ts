@@ -10,7 +10,8 @@ export interface SolicitudRecibida {
   alumno: { id: number; nombre: string; apellido: string };
 }
 
-export type AccionSobreSolicitud = 'aceptar' | 'rechazar' | 'cancelar';
+/** El entrenador solo acepta o rechaza; la cancelación es exclusiva del alumno (RN-24). */
+export type AccionSobreSolicitud = 'aceptar' | 'rechazar';
 
 export class ErrorDeSolicitud extends Error {
   readonly estado: number;
@@ -88,5 +89,11 @@ export async function enviarSolicitud(entrenadorId: number, senal: AbortSignal):
 
 export async function responderSolicitud(id: number, accion: AccionSobreSolicitud, senal: AbortSignal): Promise<void> {
   if (!esIdentificador(id)) throw new ErrorDeSolicitud('Seleccioná una solicitud válida.');
-  await pedir(`/${id}${accion === 'cancelar' ? '' : '/' + accion}`, accion === 'cancelar' ? 'DELETE' : 'POST', senal, 204);
+  await pedir(`/${id}/${accion}`, 'POST', senal, 204);
+}
+
+/** Solo la usa el alumno para cancelar su solicitud pendiente. */
+export async function cancelarSolicitud(id: number, senal: AbortSignal): Promise<void> {
+  if (!esIdentificador(id)) throw new ErrorDeSolicitud('Seleccioná una solicitud válida.');
+  await pedir(`/${id}`, 'DELETE', senal, 204);
 }

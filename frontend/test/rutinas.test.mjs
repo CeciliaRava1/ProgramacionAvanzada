@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { crearRutina, modificarRutina, consultarRutinas, obtenerErroresDeRutina } from '../src/planes/rutinas.ts';
+import { crearRutina, modificarRutina, consultarRutinas, ajustarDiasDeRutina, eliminarRutina, obtenerErroresDeRutina } from '../src/planes/rutinas.ts';
 
-const saved = { id: 5, planId: 2, nombre: 'Push / libre', descripcion: null };
+const saved = { id: 5, planId: 2, nombre: 'Push / libre', descripcion: null, diasDeEntrenamiento: 3 };
 
 test('valida nombre obligatorio y descripción opcional con límites Unicode antes de enviar', async (t) => {
   for (const description of [undefined, null, '', '  ']) assert.deepEqual(obtenerErroresDeRutina({ nombre: 'Push / libre', description }), {});
@@ -75,4 +75,46 @@ test('distingue permisos y errores sin exponer detalles ni confirmar escrituras 
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Sin red'); });
   await assert.rejects(crearRutina(1, 2, { nombre: saved.nombre }, t.signal), /No se pudo confirmar/);
   await assert.rejects(consultarRutinas(1, 2, t.signal), /Revisá la conexión/);
+});
+
+test('valida días de entrenamiento de la rutina en las respuestas', async (t) => {
+  for (const body of [{ ...saved, diasDeEntrenamiento: 1 }, { ...saved, diasDeEntrenamiento: 7 }, { ...saved, diasDeEntrenamiento: '3' }, { ...saved, diasDeEntrenamiento: undefined }]) {
+    t.mock.method(globalThis, 'fetch', async () => Response.json([body]));
+    await assert.rejects(consultarRutinas(1, 2, t.signal), /no es válida/);
+  }
+});
+
+test('ajustar a los días del alumno hace POST y acepta 204; muestra el 409 de ejercicios en días que se eliminan', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  await ajustarDiasDeRutina(1, 2, 5, t.signal);
+  const [url, options] = mock.mock.calls[0].arguments;
+  assert.equal(url, 'http://127.0.0.1:3000/usuarios/alumnos/1/planes/2/rutinas/5/ajustar-dias');
+  assert.equal(options.method, 'POST'); assert.equal(options.credentials, 'include');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'Quitá primero los ejercicios de los días que se eliminan.' }, { status: 409 }));
+  await assert.rejects(ajustarDiasDeRutina(1, 2, 5, t.signal), error => error.estado === 409 && error.message === 'Quitá primero los ejercicios de los días que se eliminan.');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'Otro texto del servidor' }, { status: 409 }));
+  await assert.rejects(ajustarDiasDeRutina(1, 2, 5, t.signal), error => error.estado === 409 && !error.message.includes('Otro texto'));
+  t.mock.method(globalThis, 'fetch', async () => Response.json(saved, { status: 200 }));
+  await assert.rejects(ajustarDiasDeRutina(1, 2, 5, t.signal), /no es válida/);
+  for (const id of [0, 1.5, undefined]) await assert.rejects(ajustarDiasDeRutina(1, 2, id, t.signal), /rutina válida/);
+});
+
+test('crear muestra los 409 conocidos de la rutina y no confirma escrituras con conflicto', async (t) => {
+  for (const message of ['El alumno todavía no eligió sus días.', 'El plan ya tiene una rutina.']) {
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ message }, { status: 409 }));
+    await assert.rejects(crearRutina(1, 2, { nombre: saved.nombre }, t.signal), error => error.estado === 409 && error.message === message && error.incierto !== true);
+  }
+});
+
+test('eliminar rutina hace DELETE, exige 204 y no conserva el listado como confirmado', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  await eliminarRutina(1, 2, 5, t.signal);
+  const [url, options] = mock.mock.calls[0].arguments;
+  assert.equal(url, 'http://127.0.0.1:3000/usuarios/alumnos/1/planes/2/rutinas/5');
+  assert.equal(options.method, 'DELETE'); assert.equal(options.credentials, 'include');
+  t.mock.method(globalThis, 'fetch', async () => Response.json(saved, { status: 200 }));
+  await assert.rejects(eliminarRutina(1, 2, 5, t.signal), /no es válida/);
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Sin red'); });
+  await assert.rejects(eliminarRutina(1, 2, 5, t.signal), /No se pudo confirmar el cambio/);
+  for (const id of [0, -1]) await assert.rejects(eliminarRutina(1, 2, id, t.signal), /rutina válida/);
 });

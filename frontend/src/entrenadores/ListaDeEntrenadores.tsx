@@ -85,17 +85,17 @@ export function ListaDeEntrenadores({ alSolicitar }: {
             <button
               type="button"
               onClick={() => setIntento((valor) => valor + 1)}
-              className="mt-4 min-h-12 w-full cursor-pointer rounded-field bg-brand px-4 py-3 font-semibold text-brand-foreground outline-hidden hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className="primary mt-4 w-full"
             >Reintentar</button>
           </div>
         )}
       {estado === 'listo' &&
         (entrenadores.length === 0
           ? (
-            <p className="mt-6 text-sm text-muted" role="status">Todavía no hay entrenadores registrados.</p>
+            <p className="mt-6 text-sm text-muted" role="status">No hay entrenadores disponibles en este momento.</p>
           )
           : (
-            <ul className="mt-6 grid list-none gap-5 p-0 lg:grid-cols-2" aria-label="Listado de entrenadores">
+            <ul className="mt-6 grid list-none gap-6 p-0 lg:grid-cols-2" aria-label="Listado de entrenadores">
               {entrenadores.map((entrenador) => (
                 <li key={entrenador.id} className="tarjeta-de-superficie flex flex-col p-6 [overflow-wrap:anywhere]">
                   <h3 className="text-lg font-semibold text-body">{entrenador.nombre} {entrenador.apellido}</h3>
@@ -105,7 +105,7 @@ export function ListaDeEntrenadores({ alSolicitar }: {
                     type="button"
                     onClick={() => enviar(entrenador.id)}
                     disabled={idEnEnvio !== null}
-                    className="mt-6 min-h-11 w-full cursor-pointer rounded-field bg-brand px-4 py-3 text-sm font-semibold text-brand-foreground outline-hidden hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-wait disabled:opacity-60"
+                    className="primary mt-6 w-full"
                   >
                     {idEnEnvio === entrenador.id ? 'Enviando…' : 'Solicitar entrenador'}
                   </button>

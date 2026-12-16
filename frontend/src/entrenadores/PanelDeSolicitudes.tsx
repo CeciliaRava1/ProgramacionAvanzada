@@ -74,7 +74,7 @@ export function PanelDeSolicitudes({ alAceptar, alCambiarCantidad, alCambiarOcup
       await responderSolicitud(id, accion, controlador.signal);
 
       if (!controlador.signal.aborted) {
-        setMensaje(accion === 'aceptar' ? 'Solicitud aceptada. El alumno quedó vinculado.' : accion === 'rechazar' ? 'Solicitud rechazada.' : 'Solicitud cancelada.');
+        setMensaje(accion === 'aceptar' ? 'Solicitud aceptada. El alumno quedó vinculado.' : 'Solicitud rechazada.');
 
         if (accion === 'aceptar') {
           alAceptar();

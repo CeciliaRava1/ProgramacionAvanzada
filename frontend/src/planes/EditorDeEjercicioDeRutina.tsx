@@ -4,42 +4,63 @@ import {
   formatearTiempoDeDescanso, interpretarTiempoDeDescanso, obtenerErroresDeEjercicioDeRutina,
   type Ejercicio, type EjercicioDeRutina, type DatosDeEjercicioDeRutina, type ErroresDeEjercicioDeRutina,
 } from './ejercicios-de-rutina.ts';
+import { CAMPOS_POR_TIPO, LIMITES, type CampoDePrescripcion, type TipoDeMedicion } from './limites-de-prescripcion.ts';
+import { opcionesDeDia, validarDiaDeRutina } from './dias-de-rutina.ts';
 
-type Campo = 'cantidadDeSeries' | 'repeticionesRecomendadas' | 'pesoRecomendadoKg' | 'descansoEnSegundos' | 'rirRecomendado';
-const CAMPOS: Campo[] = ['cantidadDeSeries', 'repeticionesRecomendadas', 'pesoRecomendadoKg', 'descansoEnSegundos', 'rirRecomendado'];
+type Campo = CampoDePrescripcion;
 const ETIQUETAS: Record<Campo, string> = {
   cantidadDeSeries: 'Series',
   repeticionesRecomendadas: 'Repeticiones',
+  duracionRecomendadaEnSegundos: 'Duración (segundos)',
   pesoRecomendadoKg: 'Peso (kg)',
   descansoEnSegundos: 'Descanso entre series',
   rirRecomendado: 'RIR',
 };
+const AYUDAS: Partial<Record<Campo, string>> = {
+  duracionRecomendadaEnSegundos: 'Segundos',
+  descansoEnSegundos: 'Minutos:segundos',
+  rirRecomendado: 'Repeticiones en reserva',
+};
+const OPCIONES_DE_TIPO: { valor: TipoDeMedicion; etiqueta: string }[] = [
+  { valor: 'repeticiones', etiqueta: 'Por repeticiones' },
+  { valor: 'duracion', etiqueta: 'Por tiempo' },
+];
 
-export function EditorDeEjercicioDeRutina({ ejercicio, elemento, guardando, bloqueado, error, alVolver, alGuardar }: {
+const textoOpcional = (valor: number | null | undefined) => valor == null ? '' : String(valor);
+
+export function EditorDeEjercicioDeRutina({ ejercicio, elemento, diasDeEntrenamiento, guardando, bloqueado, error, alVolver, alGuardar }: {
   ejercicio: Ejercicio;
   elemento?: EjercicioDeRutina;
+  diasDeEntrenamiento: number;
   guardando: boolean;
   bloqueado: boolean;
   error: string;
   alVolver: () => void;
   alGuardar: (datos: DatosDeEjercicioDeRutina) => Promise<void>;
 }) {
+  const [dia, setDia] = useState<number>(elemento?.dia ?? 1);
+  const [tipo, setTipo] = useState<TipoDeMedicion>(elemento?.tipoDeMedicion ?? 'repeticiones');
   const [datos, setDatos] = useState<Record<Campo, string>>({
-    cantidadDeSeries: elemento ? String(elemento.cantidadDeSeries) : '',
-    repeticionesRecomendadas: elemento ? String(elemento.repeticionesRecomendadas) : '',
-    pesoRecomendadoKg: elemento?.pesoRecomendadoKg == null ? '' : String(elemento.pesoRecomendadoKg).replace('.', ','),
+    cantidadDeSeries: textoOpcional(elemento?.cantidadDeSeries),
+    repeticionesRecomendadas: textoOpcional(elemento?.repeticionesRecomendadas),
+    duracionRecomendadaEnSegundos: textoOpcional(elemento?.duracionRecomendadaEnSegundos),
+    pesoRecomendadoKg: textoOpcional(elemento?.pesoRecomendadoKg).replace('.', ','),
     descansoEnSegundos: elemento?.descansoEnSegundos == null ? '' : formatearTiempoDeDescanso(elemento.descansoEnSegundos),
-    rirRecomendado: elemento?.rirRecomendado == null ? '' : String(elemento.rirRecomendado),
+    rirRecomendado: textoOpcional(elemento?.rirRecomendado),
   });
   const [errores, setErrores] = useState<ErroresDeEjercicioDeRutina>({});
 
   function interpretarDatos(): DatosDeEjercicioDeRutina {
     const numero = (valor: string) => valor.trim() ? Number(valor.replace(',', '.')) : NaN;
+    const porRepeticiones = tipo === 'repeticiones';
 
     return {
+      dia,
+      tipoDeMedicion: tipo,
       cantidadDeSeries: numero(datos.cantidadDeSeries),
-      repeticionesRecomendadas: numero(datos.repeticionesRecomendadas),
-      pesoRecomendadoKg: datos.pesoRecomendadoKg.trim() ? numero(datos.pesoRecomendadoKg) : null,
+      repeticionesRecomendadas: porRepeticiones ? numero(datos.repeticionesRecomendadas) : null,
+      duracionRecomendadaEnSegundos: porRepeticiones ? null : numero(datos.duracionRecomendadaEnSegundos),
+      pesoRecomendadoKg: porRepeticiones && datos.pesoRecomendadoKg.trim() ? numero(datos.pesoRecomendadoKg) : null,
       descansoEnSegundos: datos.descansoEnSegundos.trim() ? interpretarTiempoDeDescanso(datos.descansoEnSegundos) : null,
       rirRecomendado: datos.rirRecomendado.trim() ? numero(datos.rirRecomendado) : null,
     };
@@ -47,12 +68,22 @@ export function EditorDeEjercicioDeRutina({ ejercicio, elemento, guardando, bloq
 
   function erroresDeCampo(valores: DatosDeEjercicioDeRutina) {
     const invalidos = obtenerErroresDeEjercicioDeRutina(valores);
+    const errorDeDia = validarDiaDeRutina(valores.dia, diasDeEntrenamiento);
+
+    if (errorDeDia) {
+      invalidos.dia = errorDeDia;
+    }
 
     if (Number.isNaN(valores.descansoEnSegundos)) {
       invalidos.descansoEnSegundos = 'Usá minutos:segundos, por ejemplo 1:30.';
     }
 
     return invalidos;
+  }
+
+  function cambiarTipo(nuevo: TipoDeMedicion) {
+    setTipo(nuevo);
+    setErrores({});
   }
 
   function ajustar(campo: Campo, direccion: number) {
@@ -70,10 +101,10 @@ export function EditorDeEjercicioDeRutina({ ejercicio, elemento, guardando, bloq
       return;
     }
 
-    const minimo = campo === 'cantidadDeSeries' || campo === 'repeticionesRecomendadas' ? 1 : 0;
-    const maximo = campo === 'pesoRecomendadoKg' ? 999999.99 : 65535;
+    const { minimo, maximo } = LIMITES[campo];
     const actual = datos[campo].trim() ? valores[campo] ?? 0 : 0;
-    const siguiente = Math.max(minimo, Math.min(maximo, Math.round((actual + direccion * (campo === 'descansoEnSegundos' ? 15 : 1)) * 100) / 100));
+    const paso = campo === 'descansoEnSegundos' ? 15 : 1;
+    const siguiente = Math.max(minimo, Math.min(maximo, Math.round((actual + direccion * paso) * 100) / 100));
     setDatos(valor => ({ ...valor, [campo]: campo === 'descansoEnSegundos' ? formatearTiempoDeDescanso(siguiente) : String(siguiente).replace('.', ',') }));
     setErrores(valor => ({ ...valor, [campo]: undefined }));
   }
@@ -107,16 +138,51 @@ export function EditorDeEjercicioDeRutina({ ejercicio, elemento, guardando, bloq
     <form onSubmit={enviar} noValidate className="edit-form" aria-busy={guardando}>
       <fieldset disabled={guardando || bloqueado}>
         <legend className="sr-only">Indicaciones</legend>
-        <p className="ayuda-de-obligatorios">* Series y repeticiones obligatorias.</p>
+        <p className="ayuda-de-obligatorios">* Series y {tipo === 'repeticiones' ? 'repeticiones' : 'duración'} obligatorias.</p>
+        <div className="campo-del-ejercicio">
+          <label htmlFor="ejercicio-dia">Día de la rutina <span aria-hidden="true">*</span></label>
+          <select
+            id="ejercicio-dia"
+            name="dia"
+            required
+            className="field"
+            value={dia}
+            onChange={evento => {
+              setDia(Number(evento.target.value));
+              setErrores(valor => ({ ...valor, dia: undefined }));
+            }}
+            aria-invalid={Boolean(errores.dia)}
+            aria-describedby={errores.dia ? 'ejercicio-dia-error' : undefined}
+          >
+            {opcionesDeDia(diasDeEntrenamiento).map(opcion => <option key={opcion} value={opcion}>Día {opcion}</option>)}
+          </select>
+          {errores.dia && <p id="ejercicio-dia-error" className="field-error">{errores.dia}</p>}
+        </div>
+        <fieldset className="tipo-de-medicion">
+          <legend>Se mide</legend>
+          <div className="opciones-de-casillas">
+            {OPCIONES_DE_TIPO.map(opcion => <label key={opcion.valor} className="opcion-de-casilla">
+              <input
+                type="radio"
+                name="tipoDeMedicion"
+                value={opcion.valor}
+                checked={tipo === opcion.valor}
+                onChange={() => cambiarTipo(opcion.valor)}
+              />
+              {opcion.etiqueta}
+            </label>)}
+          </div>
+        </fieldset>
         <div className="campos-del-ejercicio">
-          {CAMPOS.map(campo => {
-            const obligatorio = campo === 'cantidadDeSeries' || campo === 'repeticionesRecomendadas';
+          {CAMPOS_POR_TIPO[tipo].map(campo => {
+            const obligatorio = !LIMITES[campo].opcional;
             const etiqueta = ETIQUETAS[campo];
-            const ayuda = campo === 'descansoEnSegundos' ? 'Minutos:segundos' : campo === 'rirRecomendado' ? 'Repeticiones en reserva' : '';
+            const ayuda = AYUDAS[campo];
+            const esDescanso = campo === 'descansoEnSegundos';
 
             return <div
               key={campo}
-              className={'campo-del-ejercicio' + (campo === 'descansoEnSegundos' ? ' descanso' : campo === 'rirRecomendado' ? ' rir' : '')}
+              className={'campo-del-ejercicio' + (esDescanso ? ' descanso' : campo === 'rirRecomendado' ? ' rir' : '')}
             >
               <label htmlFor={'ejercicio-' + campo}>
                 {etiqueta}
@@ -126,9 +192,9 @@ export function EditorDeEjercicioDeRutina({ ejercicio, elemento, guardando, bloq
                 <button
                   type="button"
                   onClick={() => ajustar(campo, -1)}
-                  aria-label={campo === 'descansoEnSegundos' ? 'Restar 15 segundos de descanso' : 'Disminuir ' + etiqueta}
+                  aria-label={esDescanso ? 'Restar 15 segundos de descanso' : 'Disminuir ' + etiqueta}
                 >
-                  {campo === 'descansoEnSegundos' ? '−15 s' : '−'}
+                  {esDescanso ? '−15 s' : '−'}
                 </button>
                 <input
                   id={'ejercicio-' + campo}
@@ -136,7 +202,7 @@ export function EditorDeEjercicioDeRutina({ ejercicio, elemento, guardando, bloq
                   required={obligatorio}
                   placeholder="—"
                   type="text"
-                  inputMode={campo === 'descansoEnSegundos' ? 'text' : campo === 'pesoRecomendadoKg' ? 'decimal' : 'numeric'}
+                  inputMode={esDescanso ? 'text' : campo === 'pesoRecomendadoKg' ? 'decimal' : 'numeric'}
                   value={datos[campo]}
                   onChange={evento => {
                     setDatos(valor => ({ ...valor, [campo]: evento.target.value }));
@@ -148,9 +214,9 @@ export function EditorDeEjercicioDeRutina({ ejercicio, elemento, guardando, bloq
                 <button
                   type="button"
                   onClick={() => ajustar(campo, 1)}
-                  aria-label={campo === 'descansoEnSegundos' ? 'Agregar 15 segundos de descanso' : 'Aumentar ' + etiqueta}
+                  aria-label={esDescanso ? 'Agregar 15 segundos de descanso' : 'Aumentar ' + etiqueta}
                 >
-                  {campo === 'descansoEnSegundos' ? '+15 s' : '+'}
+                  {esDescanso ? '+15 s' : '+'}
                 </button>
               </div>
               {ayuda && <p id={'ejercicio-' + campo + '-ayuda'} className="field-hint">{ayuda}</p>}

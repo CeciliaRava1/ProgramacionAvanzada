@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { obtenerEstadoDelAlumno, obtenerSolicitudesRecibidas, enviarSolicitud, responderSolicitud } from '../src/entrenadores/solicitudes-de-entrenador.ts';
+import { obtenerEstadoDelAlumno, obtenerSolicitudesRecibidas, enviarSolicitud, responderSolicitud, cancelarSolicitud } from '../src/entrenadores/solicitudes-de-entrenador.ts';
 
 const entrenador = { id: 2, nombre: 'Entrenador', apellido: 'Prueba', horario: [] };
 
@@ -34,17 +34,27 @@ test('el envío no permite elegir alumno ni estado y comprueba al entrenador de 
   await assert.rejects(enviarSolicitud(2, t.signal), /respuesta del servidor no es válida/);
 });
 
-test('aceptar, rechazar y cancelar usan el método y endpoint correspondientes y exigen 204', async (t) => {
-  for (const [accion, metodo, sufijo] of [['aceptar', 'POST', '/3/aceptar'], ['rechazar', 'POST', '/3/rechazar'], ['cancelar', 'DELETE', '/3']]) {
+test('el entrenador solo acepta o rechaza, con POST y exige 204', async (t) => {
+  for (const [accion, sufijo] of [['aceptar', '/3/aceptar'], ['rechazar', '/3/rechazar']]) {
     const simulacion = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
     await responderSolicitud(3, accion, t.signal);
     const [url, opciones] = simulacion.mock.calls[0].arguments;
     assert.ok(url.endsWith(sufijo));
-    assert.equal(opciones.method, metodo);
+    assert.equal(opciones.method, 'POST');
     assert.equal(opciones.credentials, 'include');
   }
   t.mock.method(globalThis, 'fetch', async () => Response.json({}));
   await assert.rejects(responderSolicitud(3, 'aceptar', t.signal), /respuesta del servidor no es válida/);
+});
+
+test('solo el alumno puede cancelar su solicitud, con DELETE y exige 204', async (t) => {
+  const simulacion = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }));
+  await cancelarSolicitud(3, t.signal);
+  const [url, opciones] = simulacion.mock.calls[0].arguments;
+  assert.ok(url.endsWith('/3'));
+  assert.equal(opciones.method, 'DELETE');
+  assert.equal(opciones.credentials, 'include');
+  await assert.rejects(cancelarSolicitud(0, t.signal), /solicitud válida/);
 });
 
 test('rechaza estados desconocidos, datos privados y respuestas incompletas', async (t) => {
@@ -63,5 +73,5 @@ test('los errores no exponen mensajes internos ni confirman operaciones de resul
   t.mock.method(globalThis, 'fetch', async () => new Response('HTML'));
   await assert.rejects(obtenerEstadoDelAlumno(t.signal), /respuesta del servidor no es válida/);
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Sin red'); });
-  await assert.rejects(responderSolicitud(3, 'cancelar', t.signal), /No se pudo confirmar/);
+  await assert.rejects(cancelarSolicitud(3, t.signal), /No se pudo confirmar/);
 });
