@@ -11,10 +11,10 @@
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main.js",
-    "db:migrate": "npm run build && node dist/infrastructure/database/migrate.js",
-    "db:import-exercises": "npm run build && node dist/infrastructure/database/import-exercises.js",
-    "db:seed": "npm run build && node dist/infrastructure/database/seed.js",
-    "db:setup": "npm run build && node dist/infrastructure/database/migrate.js && node dist/infrastructure/database/import-exercises.js && node dist/infrastructure/database/seed.js",
+    "bd:migrar": "npm run build && node dist/infraestructura/base-de-datos/migrar.js",
+    "bd:sembrar-ejercicios": "npm run build && node dist/infraestructura/base-de-datos/sembrar-ejercicios.js",
+    "bd:sembrar": "npm run build && node dist/infraestructura/base-de-datos/semilla.js",
+    "bd:preparar": "npm run build && node dist/infraestructura/base-de-datos/migrar.js && node dist/infraestructura/base-de-datos/sembrar-ejercicios.js && node dist/infraestructura/base-de-datos/semilla.js",
     "test": "npm run build && node --test test/*.test.cjs"
   },
   "dependencies": {
@@ -22,10 +22,12 @@
     "@nestjs/config": "12.0.1",
     "@nestjs/core": "12.2.0",
     "@nestjs/platform-express": "12.2.0",
+    "@nestjs/schedule": "12.0.4",
     "@nestjs/throttler": "6.7.1",
     "@nestjs/typeorm": "12.0.2",
     "express-session": "1.19.0",
     "mysql2": "3.24.6",
+    "nodemailer": "10.6.7",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "typeorm": "1.1.2"
