@@ -6,46 +6,69 @@ const HOY = '2026-12-16';
 const ejercicioDeRutina = { id: 10, rutinaId: 5, ejercicioId: 100, dia: 1, cantidadDeSeries: 3, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 8, duracionRecomendadaEnSegundos: null, pesoRecomendadoKg: 60, descansoEnSegundos: 90, rirRecomendado: 2 };
 const guardado = {
   id: 7, alumnoId: 2, planId: 4, planNombre: 'Plan', entrenadorDelPlanId: 1, planDiasPorSemana: 3, dia: 1, fecha: HOY,
-  ejercicios: [{ id: 20, ejercicioId: 100, nombre: 'Sentadilla', tipoDeMedicion: 'repeticiones', prescripcion: { series: 3, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }, series: [{ numero: 1, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }],
+  ejercicios: [{ id: 20, ejercicioDeRutinaId: 10, ejercicioId: 100, nombre: 'Sentadilla', tipoDeMedicion: 'repeticiones', prescripcion: { series: 3, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }, series: [{ numero: 1, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }],
 };
 const vista = (entrenamiento) => { const { alumnoId, entrenadorDelPlanId, planDiasPorSemana, ...resto } = entrenamiento; return resto; };
 
-test('registrar revisa vinculación, plan, día y ejercicios bajo el bloqueo del alumno y guarda la prescripción copiada', async () => {
-  const { RegistrarEntrenamiento } = await import('../dist/entrenamientos/aplicacion/registrar-entrenamiento.js');
+test('guardar un ejercicio revisa vinculación, plan, día y ejercicio; crea el entrenamiento del día, lo completa y reemplaza series', async () => {
+  const { GuardarEjercicioDelEntrenamiento } = await import('../dist/entrenamientos/aplicacion/guardar-ejercicio-del-entrenamiento.js');
   const { RegistroNoDisponibleError, DatosDeEntrenamientoInvalidosError } = await import('../dist/entrenamientos/dominio/entrenamiento.js');
+  const otroDelDia = { ...ejercicioDeRutina, id: 11, ejercicioId: 101, tipoDeMedicion: 'duracion', repeticionesRecomendadas: null, duracionRecomendadaEnSegundos: 30, pesoRecomendadoKg: null };
   let vinculacion = { alumnoId: 2, entrenadorId: 1 }, planes = [{ id: 4, fechaDeInicio: HOY, eliminado: false }], rutina = { id: 5, planId: 4, diasDeEntrenamiento: 3 };
-  const registrados = [];
-  const servicio = new RegistrarEntrenamiento({
+  let delDia = null;
+  const operaciones = [];
+  const servicio = new GuardarEjercicioDelEntrenamiento({
     conAlumno: async (alumnoId, accion) => {
       assert.equal(alumnoId, 2);
       return accion({
         buscarVinculacion: async () => vinculacion,
         buscarPlanes: async () => planes,
         buscarRutina: async (planId) => { assert.equal(planId, 4); return rutina; },
-        buscarEjerciciosDeRutina: async (rutinaId) => { assert.equal(rutinaId, 5); return [ejercicioDeRutina]; },
-        registrar: async (entrenamiento) => { registrados.push(entrenamiento); return 7; },
+        buscarEjerciciosDeRutina: async (rutinaId) => { assert.equal(rutinaId, 5); return [ejercicioDeRutina, otroDelDia]; },
+        buscarEntrenamientoDelDia: async (planId, dia, fecha) => { operaciones.push(['buscar', planId, dia, fecha]); return delDia; },
+        crearEntrenamiento: async (entrenamiento) => { operaciones.push(['crear', entrenamiento]); return 7; },
+        agregarEjercicio: async (id, ejercicio) => { operaciones.push(['agregar', id, ejercicio]); },
+        reemplazarSeriesDelEjercicio: async (id, series) => { operaciones.push(['reemplazar', id, series]); },
       });
     },
     buscarPorId: async (id) => { assert.equal(id, 7); return guardado; },
   }, () => HOY);
-  const datos = { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 10, series: [{ repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }] };
+  const serieSinPeso = { repeticiones: 8, duracionEnSegundos: null, pesoKg: null, rir: null };
+  const datos = { dia: 1, ejercicioDeRutinaId: 10, series: [serieSinPeso] };
 
+  // Primer ejercicio del día: crea el entrenamiento y le agrega el ejercicio con la prescripción copiada. El peso es opcional.
   assert.deepEqual(await servicio.ejecutar(2, datos), vista(guardado));
-  assert.deepEqual(registrados, [{
-    alumnoId: 2, planId: 4, dia: 1, fecha: HOY,
-    ejercicios: [{ ejercicioId: 100, orden: 1, tipoDeMedicion: 'repeticiones', prescripcion: { series: 3, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }, series: [{ numero: 1, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }],
-  }]);
+  assert.deepEqual(operaciones, [
+    ['buscar', 4, 1, HOY],
+    ['crear', { alumnoId: 2, planId: 4, dia: 1, fecha: HOY }],
+    ['agregar', 7, { ejercicioDeRutinaId: 10, ejercicioId: 100, orden: 1, tipoDeMedicion: 'repeticiones', prescripcion: { series: 3, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }, series: [{ numero: 1, ...serieSinPeso }] }],
+  ]);
 
+  // Otro ejercicio del mismo día: se suma al entrenamiento existente, en el orden de la rutina.
+  operaciones.length = 0;
+  delDia = { ...guardado, ejercicios: [{ ...guardado.ejercicios[0], ejercicioDeRutinaId: 10 }] };
+  await servicio.ejecutar(2, { dia: 1, ejercicioDeRutinaId: 11, series: [{ repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: 1 }] });
+  assert.equal(operaciones.length, 2);
+  assert.equal(operaciones[1][0], 'agregar'); assert.equal(operaciones[1][1], 7); assert.equal(operaciones[1][2].orden, 2);
+
+  // Volver a guardar el mismo ejercicio reemplaza sus series.
+  operaciones.length = 0;
+  await servicio.ejecutar(2, { ...datos, series: [{ ...serieSinPeso, pesoKg: 62.5 }] });
+  assert.deepEqual(operaciones[1], ['reemplazar', 20, [{ numero: 1, ...serieSinPeso, pesoKg: 62.5 }]]);
+
+  operaciones.length = 0;
   await assert.rejects(servicio.ejecutar(2, { ...datos, dia: 4 }), (error) => error instanceof DatosDeEntrenamientoInvalidosError && Boolean(error.erroresDeCampo.dia));
-  await assert.rejects(servicio.ejecutar(2, { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 10, series: [{ repeticiones: 21, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }] }),
-    (error) => error instanceof DatosDeEntrenamientoInvalidosError && Boolean(error.erroresDeCampo['ejercicios.0.series.0.repeticiones']));
+  await assert.rejects(servicio.ejecutar(2, { ...datos, ejercicioDeRutinaId: 99 }),
+    (error) => error instanceof DatosDeEntrenamientoInvalidosError && error.erroresDeCampo.ejercicioDeRutinaId === 'El ejercicio no pertenece a ese día de la rutina.');
+  await assert.rejects(servicio.ejecutar(2, { ...datos, series: [{ ...serieSinPeso, repeticiones: 21 }] }),
+    (error) => error instanceof DatosDeEntrenamientoInvalidosError && Boolean(error.erroresDeCampo['series.0.repeticiones']));
   rutina = null;
   await assert.rejects(servicio.ejecutar(2, datos), (error) => error instanceof DatosDeEntrenamientoInvalidosError && error.erroresDeCampo.dia === 'Tu plan todavía no tiene una rutina.');
   planes = [{ id: 4, fechaDeInicio: '2026-12-17', eliminado: false }];
   await assert.rejects(servicio.ejecutar(2, datos), (error) => error instanceof RegistroNoDisponibleError && error.message === 'El plan todavía no empezó.');
   vinculacion = null;
   await assert.rejects(servicio.ejecutar(2, datos), (error) => error instanceof RegistroNoDisponibleError && error.message === 'Necesitás un entrenador para registrar entrenamientos.');
-  assert.equal(registrados.length, 1);
+  assert.deepEqual(operaciones, []);
 });
 
 test('modificar exige un entrenamiento propio, los mismos ejercicios y valores válidos', async () => {
@@ -91,15 +114,15 @@ test('el controlador valida la forma del cuerpo y traduce los errores sin expone
   const controlador = crear();
   const peticion = { session: { usuarioId: 2 } };
   const serie = { repeticiones: 8, pesoKg: 60, rir: 2 };
-  for (const cuerpo of [null, [], { dia: 1 }, { dia: 1, ejercicios: {} }, { dia: 1, ejercicios: [], otro: 1 }, { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 'x', series: [] }] },
-    { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 1, series: {} }] }, { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 1, series: [{ ...serie, rir: '2' }] }] },
-    { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 1, series: [{ ...serie, extra: 1 }] }] }]) {
-    assert.throws(() => controlador.registrar(cuerpo, peticion), (error) => error.getStatus() === 400, JSON.stringify(cuerpo));
+  for (const cuerpo of [null, [], {}, { series: {} }, { series: [], otro: 1 }, { series: [{ ...serie, rir: '2' }] }, { series: [{ ...serie, extra: 1 }] }]) {
+    assert.throws(() => controlador.guardarEjercicio('1', '10', cuerpo, peticion), (error) => error.getStatus() === 400, JSON.stringify(cuerpo));
   }
-  await controlador.registrar({ dia: 2, ejercicios: [{ ejercicioDeRutinaId: 10, series: [serie] }] }, peticion);
+  assert.throws(() => controlador.guardarEjercicio('x', '10', { series: [serie] }, peticion), (error) => error.getStatus() === 400);
+  assert.throws(() => controlador.guardarEjercicio('1', 'x', { series: [serie] }, peticion), (error) => error.getStatus() === 400);
+  await controlador.guardarEjercicio('2', '10', { series: [serie] }, peticion);
   await controlador.modificar('7', { ejercicios: [{ ejercicioDeEntrenamientoId: 20, series: [{ duracionEnSegundos: 30, rir: 1 }] }] }, peticion);
   assert.deepEqual(llamadas, [
-    [2, { dia: 2, ejercicios: [{ ejercicioDeRutinaId: 10, series: [{ repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }] }],
+    [2, { dia: 2, ejercicioDeRutinaId: 10, series: [{ repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }],
     [2, 7, { ejercicios: [{ ejercicioDeEntrenamientoId: 20, series: [{ repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: 1 }] }] }],
   ]);
   assert.throws(() => controlador.modificar('x', { ejercicios: [] }, peticion), (error) => error.getStatus() === 400);
@@ -114,7 +137,7 @@ test('el controlador valida la forma del cuerpo y traduce los errores sin expone
   for (const [falla, codigo] of casos) {
     await assert.rejects(crear(falla).listar(peticion), (error) => error.getStatus() === codigo && !JSON.stringify(error.getResponse()).includes('SQL'));
   }
-  await assert.rejects(crear(new DatosDeEntrenamientoInvalidosError({ dia: 'Elegí un día entre 1 y 3.' })).registrar({ dia: 9, ejercicios: [] }, peticion),
+  await assert.rejects(crear(new DatosDeEntrenamientoInvalidosError({ dia: 'Elegí un día entre 1 y 3.' })).guardarEjercicio('9', '10', { series: [serie] }, peticion),
     (error) => error.getStatus() === 400 && error.getResponse().erroresDeCampo.dia === 'Elegí un día entre 1 y 3.');
 });
 
@@ -132,9 +155,12 @@ test('HTTP y MySQL registran, modifican y consultan entrenamientos con las regla
   const ruta = 'mi-planificacion/entrenamientos';
   const hoy = hoyDelServidor();
   const fechaDeManana = hoyDelServidor(new Date(Date.now() + 86_400_000));
-  const registrarCon = async (cookie, cuerpo) => { const respuesta = await llamar(ruta, 'POST', cookie, cuerpo); return { status: respuesta.status, cuerpo: await respuesta.json() }; };
+  const guardarCon = async (cookie, dia, ejercicioDeRutinaId, cuerpo) => {
+    const respuesta = await llamar(`${ruta}/dia/${dia}/ejercicios/${ejercicioDeRutinaId}`, 'PUT', cookie, cuerpo);
+    return { status: respuesta.status, cuerpo: await respuesta.json() };
+  };
   const esperarConflicto = async (cookie, mensaje) => {
-    const { status, cuerpo } = await registrarCon(cookie, { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 1, series: [{ repeticiones: 8, pesoKg: 60, rir: 2 }] }] });
+    const { status, cuerpo } = await guardarCon(cookie, 1, 1, { series: [{ repeticiones: 8, pesoKg: 60, rir: 2 }] });
     assert.equal(status, 409); assert.equal(cuerpo.message, mensaje);
   };
 
@@ -154,7 +180,7 @@ test('HTTP y MySQL registran, modifican y consultan entrenamientos con las regla
 
   // Sin rutina, el día no existe.
   assert.equal((await llamar('mi-planificacion/dias-por-semana', 'PUT', cookieAlumno, { diasPorSemana: 3 })).status, 204);
-  let resultado = await registrarCon(cookieAlumno, { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 1, series: [{ repeticiones: 8, pesoKg: 60, rir: 2 }] }] });
+  let resultado = await guardarCon(cookieAlumno, 1, 1, { series: [{ repeticiones: 8, pesoKg: 60, rir: 2 }] });
   assert.equal(resultado.status, 400); assert.equal(resultado.cuerpo.erroresDeCampo.dia, 'Tu plan todavía no tiene una rutina.');
 
   const rutina = await (await llamar(`alumnos/${alumno.id}/planes/${plan.id}/rutinas`, 'POST', cookieEntrenador, { nombre: 'Rutina' })).json();
@@ -164,46 +190,54 @@ test('HTTP y MySQL registran, modifican y consultan entrenamientos con las regla
   const porTiempo = await agregar({ ejercicioId: plancha.id, dia: 1, cantidadDeSeries: 1, tipoDeMedicion: 'duracion', duracionRecomendadaEnSegundos: 30, descansoEnSegundos: 60, rirRecomendado: 3 });
   const deOtroDia = await agregar({ ejercicioId: ejercicio.id, dia: 2, cantidadDeSeries: 3, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 10, pesoRecomendadoKg: null, descansoEnSegundos: 90, rirRecomendado: 1 });
 
-  // Validaciones del día, de los ejercicios y de los valores.
+  // Validaciones del día, del ejercicio y de los valores.
   const valida = { repeticiones: 8, pesoKg: 60, rir: 2 };
-  for (const [cuerpo, campo] of [
-    [{ dia: 4, ejercicios: [{ ejercicioDeRutinaId: porRepeticiones.id, series: [valida] }] }, 'dia'],
-    [{ dia: '1', ejercicios: [{ ejercicioDeRutinaId: porRepeticiones.id, series: [valida] }] }, 'dia'],
-    [{ dia: 1, ejercicios: [] }, 'ejercicios'],
-    [{ dia: 1, ejercicios: [{ ejercicioDeRutinaId: deOtroDia.id, series: [valida] }] }, 'ejercicios.0.ejercicioDeRutinaId'],
-    [{ dia: 1, ejercicios: [{ ejercicioDeRutinaId: porRepeticiones.id, series: [valida] }, { ejercicioDeRutinaId: porRepeticiones.id, series: [valida] }] }, 'ejercicios.1.ejercicioDeRutinaId'],
-    [{ dia: 1, ejercicios: [{ ejercicioDeRutinaId: porRepeticiones.id, series: [{ ...valida, repeticiones: 21 }] }] }, 'ejercicios.0.series.0.repeticiones'],
-    [{ dia: 1, ejercicios: [{ ejercicioDeRutinaId: porRepeticiones.id, series: [{ ...valida, pesoKg: 301 }] }] }, 'ejercicios.0.series.0.pesoKg'],
-    [{ dia: 1, ejercicios: [{ ejercicioDeRutinaId: porRepeticiones.id, series: Array(6).fill(valida) }] }, 'ejercicios.0.series'],
-    [{ dia: 1, ejercicios: [{ ejercicioDeRutinaId: porTiempo.id, series: [{ duracionEnSegundos: 61, rir: 2 }] }] }, 'ejercicios.0.series.0.duracionEnSegundos'],
-    [{ dia: 1, ejercicios: [{ ejercicioDeRutinaId: porTiempo.id, series: [{ duracionEnSegundos: 30, pesoKg: 5, rir: 2 }] }] }, 'ejercicios.0.series.0.pesoKg'],
+  for (const [dia, id, series, campo] of [
+    [4, porRepeticiones.id, [valida], 'dia'],
+    [1, deOtroDia.id, [valida], 'ejercicioDeRutinaId'],
+    [1, porRepeticiones.id, [{ ...valida, repeticiones: 21 }], 'series.0.repeticiones'],
+    [1, porRepeticiones.id, [{ ...valida, pesoKg: 301 }], 'series.0.pesoKg'],
+    [1, porRepeticiones.id, Array(6).fill(valida), 'series'],
+    [1, porTiempo.id, [{ duracionEnSegundos: 61, rir: 2 }], 'series.0.duracionEnSegundos'],
+    [1, porTiempo.id, [{ duracionEnSegundos: 30, pesoKg: 5, rir: 2 }], 'series.0.pesoKg'],
   ]) {
-    resultado = await registrarCon(cookieAlumno, cuerpo);
-    assert.equal(resultado.status, 400, JSON.stringify(cuerpo));
+    resultado = await guardarCon(cookieAlumno, dia, id, { series });
+    assert.equal(resultado.status, 400, JSON.stringify(series));
     assert.ok(resultado.cuerpo.erroresDeCampo[campo], `${campo}: ${JSON.stringify(resultado.cuerpo)}`);
   }
+  assert.equal((await guardarCon(cookieAlumno, 1, porRepeticiones.id, { series: {} })).status, 400);
+  assert.equal((await llamar(ruta, 'POST', cookieAlumno, { dia: 1, ejercicios: [] })).status, 404);
   assert.deepEqual(await (await llamar(ruta, 'GET', cookieAlumno)).json(), { entrenamientos: [] });
 
-  // Registro correcto, con la prescripción copiada de la rutina.
-  resultado = await registrarCon(cookieAlumno, { dia: 1, ejercicios: [
-    { ejercicioDeRutinaId: porTiempo.id, series: [{ duracionEnSegundos: 5, rir: 0 }] },
-    { ejercicioDeRutinaId: porRepeticiones.id, series: [{ repeticiones: 4, pesoKg: 0, rir: 0 }, { repeticiones: 20, pesoKg: 300, rir: 8 }] },
-  ] });
-  assert.equal(resultado.status, 201);
+  // US-37: el primer ejercicio guardado crea el entrenamiento de hoy, con la prescripción copiada de la rutina.
+  resultado = await guardarCon(cookieAlumno, 1, porTiempo.id, { series: [{ duracionEnSegundos: 5, rir: 0 }] });
+  assert.equal(resultado.status, 200);
+  const idDelDia = resultado.cuerpo.id;
+  const plancha0 = { id: resultado.cuerpo.ejercicios[0].id, ejercicioDeRutinaId: porTiempo.id, ejercicioId: plancha.id, nombre: 'Plancha de entrenamiento', tipoDeMedicion: 'duracion', prescripcion: { series: 1, repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: 3 }, series: [{ numero: 1, repeticiones: null, duracionEnSegundos: 5, pesoKg: null, rir: 0 }] };
+  assert.deepEqual(resultado.cuerpo, { id: idDelDia, planId: plan.id, planNombre: 'Plan de fuerza', dia: 1, fecha: hoy, ejercicios: [plancha0] });
+  // El siguiente ejercicio del día se suma al mismo entrenamiento y queda en el orden de la rutina.
+  resultado = await guardarCon(cookieAlumno, 1, porRepeticiones.id, { series: [{ repeticiones: 4, pesoKg: 0, rir: 0 }, { repeticiones: 20, pesoKg: 300, rir: 8 }] });
+  assert.equal(resultado.status, 200);
+  assert.equal(resultado.cuerpo.id, idDelDia);
+  const idDeSentadilla = resultado.cuerpo.ejercicios[0].id;
+  // Volver a guardarlo reemplaza sus series; el peso es opcional (RN-20).
+  resultado = await guardarCon(cookieAlumno, 1, porRepeticiones.id, { series: [{ repeticiones: 10, rir: 2 }, { repeticiones: 8, pesoKg: 40 }] });
+  assert.equal(resultado.status, 200);
   const primero = resultado.cuerpo;
   assert.deepEqual(primero, {
-    id: primero.id, planId: plan.id, planNombre: 'Plan de fuerza', dia: 1, fecha: hoy,
+    id: idDelDia, planId: plan.id, planNombre: 'Plan de fuerza', dia: 1, fecha: hoy,
     ejercicios: [
-      { id: primero.ejercicios[0].id, ejercicioId: plancha.id, nombre: 'Plancha de entrenamiento', tipoDeMedicion: 'duracion', prescripcion: { series: 1, repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: 3 }, series: [{ numero: 1, repeticiones: null, duracionEnSegundos: 5, pesoKg: null, rir: 0 }] },
-      { id: primero.ejercicios[1].id, ejercicioId: ejercicio.id, nombre: 'Sentadilla de entrenamiento', tipoDeMedicion: 'repeticiones', prescripcion: { series: 2, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }, series: [
-        { numero: 1, repeticiones: 4, duracionEnSegundos: null, pesoKg: 0, rir: 0 }, { numero: 2, repeticiones: 20, duracionEnSegundos: null, pesoKg: 300, rir: 8 },
+      { id: idDeSentadilla, ejercicioDeRutinaId: porRepeticiones.id, ejercicioId: ejercicio.id, nombre: 'Sentadilla de entrenamiento', tipoDeMedicion: 'repeticiones', prescripcion: { series: 2, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }, series: [
+        { numero: 1, repeticiones: 10, duracionEnSegundos: null, pesoKg: null, rir: 2 }, { numero: 2, repeticiones: 8, duracionEnSegundos: null, pesoKg: 40, rir: null },
       ] },
+      plancha0,
     ],
   });
-  // RN-12: otro entrenamiento del mismo día también se guarda.
-  resultado = await registrarCon(cookieAlumno, { dia: 1, ejercicios: [{ ejercicioDeRutinaId: porRepeticiones.id, series: [{ repeticiones: 10, pesoKg: 62.5, rir: 2 }] }] });
-  assert.equal(resultado.status, 201);
+  // Otro día de la rutina es otro entrenamiento.
+  resultado = await guardarCon(cookieAlumno, 2, deOtroDia.id, { series: [{ repeticiones: 10, pesoKg: 62.5, rir: 2 }] });
+  assert.equal(resultado.status, 200);
   const segundo = resultado.cuerpo;
+  assert.notEqual(segundo.id, primero.id);
 
   // US-45: con entrenamientos registrados la fecha de inicio ya no cambia.
   let respuesta = await llamar('mi-planificacion/fecha-de-inicio', 'PUT', cookieAlumno, { fechaDeInicio: fechaDeManana });
@@ -328,16 +362,15 @@ test('HTTP y MySQL calculan las métricas del alumno y del entrenador vinculado'
   const agregar = async (datos) => (await llamar(rutaDeEjercicios, 'POST', cookieEntrenador, datos)).json();
   const porRepeticiones = await agregar({ ejercicioId: ejercicio.id, dia: 1, cantidadDeSeries: 2, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 8, pesoRecomendadoKg: 60, descansoEnSegundos: 90, rirRecomendado: 2 });
   const porTiempo = await agregar({ ejercicioId: plancha.id, dia: 1, cantidadDeSeries: 1, tipoDeMedicion: 'duracion', duracionRecomendadaEnSegundos: 30, descansoEnSegundos: 60, rirRecomendado: 3 });
-  const registrar = async (ejercicios) => {
-    const respuesta = await llamar('mi-planificacion/entrenamientos', 'POST', cookieAlumno, { dia: 1, ejercicios });
-    assert.equal(respuesta.status, 201);
+  const delDiaDos = await agregar({ ejercicioId: ejercicio.id, dia: 2, cantidadDeSeries: 2, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 8, pesoRecomendadoKg: 60, descansoEnSegundos: 90, rirRecomendado: 2 });
+  const guardar = async (dia, ejercicioDeRutinaId, series) => {
+    const respuesta = await llamar(`mi-planificacion/entrenamientos/dia/${dia}/ejercicios/${ejercicioDeRutinaId}`, 'PUT', cookieAlumno, { series });
+    assert.equal(respuesta.status, 200);
     return respuesta.json();
   };
-  const primero = await registrar([
-    { ejercicioDeRutinaId: porRepeticiones.id, series: [{ repeticiones: 8, pesoKg: 60, rir: 2 }, { repeticiones: 6, pesoKg: 60, rir: 1 }] },
-    { ejercicioDeRutinaId: porTiempo.id, series: [{ duracionEnSegundos: 45, rir: 3 }] },
-  ]);
-  const segundo = await registrar([{ ejercicioDeRutinaId: porRepeticiones.id, series: [{ repeticiones: 10, pesoKg: 62.5, rir: 0 }] }]);
+  await guardar(1, porRepeticiones.id, [{ repeticiones: 8, pesoKg: 60, rir: 2 }, { repeticiones: 6, pesoKg: 60, rir: 1 }]);
+  const primero = await guardar(1, porTiempo.id, [{ duracionEnSegundos: 45, rir: 3 }]);
+  const segundo = await guardar(2, delDiaDos.id, [{ repeticiones: 10, pesoKg: 62.5, rir: 0 }]);
 
   const esperadas = {
     hayDatos: true, seriesTotales: 4, repeticionesTotales: 24, rirPromedio: 1.5,

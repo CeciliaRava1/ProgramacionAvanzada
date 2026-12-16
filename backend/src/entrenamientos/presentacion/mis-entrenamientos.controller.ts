@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Inject, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Put, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
 import { RequerirRol, GuardiaDeRol } from '../../usuarios/presentacion/guardia-de-rol.js';
 import { ConsultarEntrenamientos } from '../aplicacion/consultar-entrenamientos.js';
 import { ModificarEntrenamiento } from '../aplicacion/modificar-entrenamiento.js';
-import { RegistrarEntrenamiento } from '../aplicacion/registrar-entrenamiento.js';
-import { leerDatosDeModificacion, leerDatosDeRegistro } from './entrenamiento.request.js';
+import { GuardarEjercicioDelEntrenamiento } from '../aplicacion/guardar-ejercicio-del-entrenamiento.js';
+import { leerDatosDeModificacion, leerSeriesDeEjercicio } from './entrenamiento.request.js';
 import { responderErrorDeEntrenamiento } from './responder-error-de-entrenamiento.js';
 
 /** Entrenamientos del alumno en sesión. No hay ruta para eliminarlos (RN-12). */
@@ -13,7 +13,7 @@ import { responderErrorDeEntrenamiento } from './responder-error-de-entrenamient
 @UseGuards(GuardiaDeRol)
 export class MisEntrenamientosController {
   constructor(
-    @Inject(RegistrarEntrenamiento) private readonly registro: RegistrarEntrenamiento,
+    @Inject(GuardarEjercicioDelEntrenamiento) private readonly guardado: GuardarEjercicioDelEntrenamiento,
     @Inject(ModificarEntrenamiento) private readonly modificacion: ModificarEntrenamiento,
     @Inject(ConsultarEntrenamientos) private readonly consulta: ConsultarEntrenamientos,
   ) {}
@@ -25,12 +25,21 @@ export class MisEntrenamientosController {
     return this.ejecutar(() => this.consulta.delAlumno(peticion.session.usuarioId!));
   }
 
-  @Post()
+  /** US-37: guarda un ejercicio del día de hoy; repetirlo reemplaza sus series (por eso es PUT). */
+  @Put('dia/:dia/ejercicios/:ejercicioDeRutinaId')
   @RequerirRol('alumno')
-  registrar(@Body() cuerpo: unknown, @Req() peticion: Request) {
-    const datos = leerDatosDeRegistro(cuerpo);
+  guardarEjercicio(
+    @Param('dia') diaCrudo: string,
+    @Param('ejercicioDeRutinaId') ejercicioCrudo: string,
+    @Body() cuerpo: unknown,
+    @Req() peticion: Request,
+  ) {
+    // El rango del día se valida en el dominio contra la rutina, para responder con erroresDeCampo.dia.
+    const dia = leerIdentificadorDeRuta(diaCrudo);
+    const ejercicioDeRutinaId = leerIdentificadorDeRuta(ejercicioCrudo);
+    const series = leerSeriesDeEjercicio(cuerpo);
 
-    return this.ejecutar(() => this.registro.ejecutar(peticion.session.usuarioId!, datos));
+    return this.ejecutar(() => this.guardado.ejecutar(peticion.session.usuarioId!, { dia, ejercicioDeRutinaId, series }));
   }
 
   @Put(':id')

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { EjercicioDelFormulario } from './EjercicioDelFormulario.tsx';
 import { ErrorDeEntrenamiento } from './entrenamientos.ts';
-import { reubicarErroresDeCampo, serieVacia, validarEntrenamiento, type BorradorDeEjercicio, type CampoDeSerie } from './series-realizadas.ts';
+import { serieVacia, validarEntrenamiento, type BorradorDeEjercicio, type CampoDeSerie } from './series-realizadas.ts';
 
-/** Formulario de series realizadas; registrar y modificar comparten la carga, cambian el envío. */
-export function FormularioDeEntrenamiento({ ejerciciosIniciales, permitirOmitir, textoDeGuardar, alGuardar, alCancelar, alCambiarOcupado }: {
+/** Formulario para modificar las series de un entrenamiento ya registrado (US-38). */
+export function FormularioDeEntrenamiento({ ejerciciosIniciales, textoDeGuardar, alGuardar, alCancelar, alCambiarOcupado }: {
   ejerciciosIniciales: BorradorDeEjercicio[];
-  permitirOmitir: boolean;
   textoDeGuardar: string;
   alGuardar: (ejercicios: BorradorDeEjercicio[], senal: AbortSignal) => Promise<void>;
   alCancelar: () => void;
@@ -62,8 +61,8 @@ export function FormularioDeEntrenamiento({ ejerciciosIniciales, permitirOmitir,
     } catch (falla: unknown) {
       if (!controlador.signal.aborted) {
         const error = falla instanceof ErrorDeEntrenamiento ? falla : new ErrorDeEntrenamiento('No se pudo guardar el entrenamiento. Intentá nuevamente.');
-        setErrores(reubicarErroresDeCampo(error.campos, ejercicios));
-        setMensaje(error.campos.dia ?? error.campos.ejercicios ?? error.message);
+        setErrores(error.campos);
+        setMensaje(error.campos.ejercicios ?? error.message);
       }
     } finally {
       operacion.current = null;
@@ -83,9 +82,7 @@ export function FormularioDeEntrenamiento({ ejerciciosIniciales, permitirOmitir,
           <EjercicioDelFormulario
             indice={indice}
             ejercicio={ejercicio}
-            permitirOmitir={permitirOmitir}
             errores={errores}
-            alCambiarIncluido={incluido => actualizar(indice, valor => ({ ...valor, incluido }))}
             alCambiarSerie={(numero, campo, texto) => cambiarSerie(indice, numero, campo, texto)}
             alAgregarSerie={() => actualizar(indice, valor => ({ ...valor, series: [...valor.series, serieVacia()] }))}
             alQuitarSerie={() => actualizar(indice, valor => ({ ...valor, series: valor.series.slice(0, -1) }))}

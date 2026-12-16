@@ -47,7 +47,6 @@ export function borradoresDelDia(ejercicios: EjercicioDeRutina[], dia: number): 
       tipoDeMedicion: elemento.tipoDeMedicion,
       prescripcion: resumenDePrescripcion(elemento.tipoDeMedicion, prescripcion),
       sugerencia: seriePrescrita(prescripcion),
-      incluido: true,
       series: Array.from({ length: prescripcion.series }, () => seriePrescrita(prescripcion)),
     };
   });
@@ -61,7 +60,24 @@ export function borradoresDelEntrenamiento(entrenamiento: Entrenamiento): Borrad
     tipoDeMedicion: ejercicio.tipoDeMedicion,
     prescripcion: resumenDePrescripcion(ejercicio.tipoDeMedicion, ejercicio.prescripcion),
     sugerencia: seriePrescrita(ejercicio.prescripcion),
-    incluido: true,
     series: ejercicio.series.map(borradorDeSerieRegistrada),
   }));
+}
+
+/** El entrenamiento de hoy para ese día de rutina del plan (el más reciente si hubiera más de uno), o undefined. */
+export function entrenamientoDeHoy(entrenamientos: Entrenamiento[], planId: number, dia: number, hoy: string): Entrenamiento | undefined {
+  return entrenamientos.find(entrenamiento => entrenamiento.planId === planId && entrenamiento.dia === dia && entrenamiento.fecha === hoy);
+}
+
+/** Identificadores de los ejercicios de la rutina que ya están guardados en el entrenamiento. */
+export function ejerciciosGuardados(entrenamiento: Entrenamiento | undefined): Set<number> {
+  return new Set((entrenamiento?.ejercicios ?? []).flatMap(ejercicio => ejercicio.ejercicioDeRutinaId === null ? [] : [ejercicio.ejercicioDeRutinaId]));
+}
+
+/** Los ejercicios ya guardados hoy muestran lo registrado en vez de lo indicado, para poder corregirlos. */
+export function conLoGuardado(borradores: BorradorDeEjercicio[], entrenamiento: Entrenamiento | undefined): BorradorDeEjercicio[] {
+  return borradores.map(borrador => {
+    const guardado = entrenamiento?.ejercicios.find(ejercicio => ejercicio.ejercicioDeRutinaId === borrador.id);
+    return guardado ? { ...borrador, series: guardado.series.map(borradorDeSerieRegistrada) } : borrador;
+  });
 }

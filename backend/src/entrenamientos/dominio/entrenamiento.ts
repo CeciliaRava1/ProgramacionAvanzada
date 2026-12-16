@@ -1,6 +1,6 @@
 import type { TipoDeMedicion } from '../../planes/dominio/ejercicio-de-rutina.js';
 
-/** Valores realizados en una serie (RN-11, RN-20): repeticiones con peso, o duración sin peso; RIR opcional. */
+/** Valores realizados en una serie (RN-11, RN-20): repeticiones con peso opcional, o duración sin peso; RIR opcional. */
 export interface SerieRealizada {
   numero: number;
   repeticiones: number | null;
@@ -20,6 +20,8 @@ export interface Prescripcion {
 
 export interface EjercicioRealizado {
   id: number;
+  /** Ejercicio de la rutina del que salió; null en registros anteriores al guardado por ejercicio. */
+  ejercicioDeRutinaId: number | null;
   ejercicioId: number;
   nombre: string;
   tipoDeMedicion: TipoDeMedicion;
@@ -43,6 +45,7 @@ export interface EntrenamientoGuardado {
 }
 
 export interface EjercicioARegistrar {
+  ejercicioDeRutinaId: number;
   ejercicioId: number;
   orden: number;
   tipoDeMedicion: TipoDeMedicion;
@@ -50,12 +53,12 @@ export interface EjercicioARegistrar {
   series: SerieRealizada[];
 }
 
+/** Entrenamiento del día que se crea al guardar su primer ejercicio. */
 export interface EntrenamientoNuevo {
   alumnoId: number;
   planId: number;
   dia: number;
   fecha: string;
-  ejercicios: EjercicioARegistrar[];
 }
 
 export type VistaDeEntrenamiento = Omit<EntrenamientoGuardado, 'alumnoId' | 'entrenadorDelPlanId' | 'planDiasPorSemana'>;
@@ -68,9 +71,11 @@ export interface SerieIngresada {
   rir: number | null;
 }
 
-export interface DatosDeRegistro {
+/** Un ejercicio del día, guardado por separado (US-37). */
+export interface DatosDeEjercicioAGuardar {
   dia: unknown;
-  ejercicios: { ejercicioDeRutinaId: number; series: SerieIngresada[] }[];
+  ejercicioDeRutinaId: number;
+  series: SerieIngresada[];
 }
 
 export interface DatosDeModificacion {

@@ -9,7 +9,7 @@ import { bloquearPlan, EsquemaDeRutina } from '../../planes/infraestructura/repo
 import type { Vinculacion } from '../../usuarios/dominio/solicitud-de-entrenador.js';
 import { EsquemaDeUsuario } from '../../usuarios/infraestructura/repositorio-de-usuarios-typeorm.js';
 import { EsquemaDeVinculacion } from '../../usuarios/infraestructura/repositorio-de-solicitudes-typeorm.js';
-import type { EjercicioRealizado, EntrenamientoGuardado, EntrenamientoNuevo, SerieRealizada } from '../dominio/entrenamiento.js';
+import type { EjercicioARegistrar, EjercicioRealizado, EntrenamientoGuardado, EntrenamientoNuevo, SerieRealizada } from '../dominio/entrenamiento.js';
 import { RepositorioDeEntrenamientos, type TransaccionDeRegistro } from '../dominio/repositorio-de-entrenamientos.js';
 
 interface EntrenamientoAlmacenado {
@@ -25,6 +25,7 @@ interface EntrenamientoAlmacenado {
 interface EjercicioDeEntrenamientoAlmacenado {
   id?: number;
   entrenamientoId: number;
+  ejercicioDeRutinaId: number | null;
   ejercicioId: number;
   orden: number;
   tipoDeMedicion: TipoDeMedicion;
@@ -60,6 +61,7 @@ export const EsquemaDeEjercicioDeEntrenamiento = new EntitySchema<EjercicioDeEnt
   columns: {
     id: { type: 'int', unsigned: true, primary: true, generated: 'increment' },
     entrenamientoId: { name: 'entrenamiento_id', type: 'int', unsigned: true },
+    ejercicioDeRutinaId: { name: 'ejercicio_de_rutina_id', type: 'int', unsigned: true, nullable: true },
     ejercicioId: { name: 'ejercicio_id', type: 'int', unsigned: true },
     orden: { type: 'smallint', unsigned: true },
     tipoDeMedicion: { name: 'tipo_de_medicion', type: 'varchar', length: 12 },
@@ -88,9 +90,29 @@ function guardarSeries(gestor: EntityManager, ejercicioDeEntrenamientoId: number
   return gestor.getRepository(EsquemaDeSerieDeEntrenamiento).insert(series.map((serie) => ({ ...serie, ejercicioDeEntrenamientoId })));
 }
 
+async function agregarEjercicio(gestor: EntityManager, entrenamientoId: number, { ejercicioDeRutinaId, ejercicioId, orden, tipoDeMedicion, prescripcion, series }: EjercicioARegistrar): Promise<void> {
+  const ejercicio = await gestor.getRepository(EsquemaDeEjercicioDeEntrenamiento).save({
+    entrenamientoId, ejercicioDeRutinaId, ejercicioId, orden, tipoDeMedicion,
+    seriesPrescritas: prescripcion.series,
+    repeticionesPrescritas: prescripcion.repeticiones,
+    duracionPrescritaEnSegundos: prescripcion.duracionEnSegundos,
+    pesoPrescritoKg: prescripcion.pesoKg,
+    rirPrescrito: prescripcion.rir,
+  });
+  await guardarSeries(gestor, ejercicio.id as number, series);
+}
+
 /** Lee entrenamientos con su plan (aunque esté eliminado), sus ejercicios del catálogo y sus series. */
-async function leerEntrenamientos(gestor: EntityManager, filtro: { alumnoId: number } | { id: number }): Promise<EntrenamientoGuardado[]> {
-  const [condicion, valor] = 'id' in filtro ? ['e.id = ?', filtro.id] : ['e.alumno_id = ?', filtro.alumnoId];
+type FiltroDeEntrenamientos = { alumnoId: number } | { id: number } | { alumnoId: number; planId: number; dia: number; fecha: string };
+
+function condicionDe(filtro: FiltroDeEntrenamientos): [string, unknown[]] {
+  if ('id' in filtro) return ['e.id = ?', [filtro.id]];
+  if ('planId' in filtro) return ['e.alumno_id = ? AND e.plan_id = ? AND e.dia = ? AND e.fecha = ?', [filtro.alumnoId, filtro.planId, filtro.dia, filtro.fecha]];
+  return ['e.alumno_id = ?', [filtro.alumnoId]];
+}
+
+async function leerEntrenamientos(gestor: EntityManager, filtro: FiltroDeEntrenamientos): Promise<EntrenamientoGuardado[]> {
+  const [condicion, valores] = condicionDe(filtro);
   const filas: Record<string, unknown>[] = await gestor.query(`
     SELECT e.id, e.alumno_id AS alumnoId, e.plan_id AS planId, p.nombre AS planNombre, p.entrenador_id AS entrenadorDelPlanId,
       p.dias_por_semana AS planDiasPorSemana,
@@ -99,7 +121,7 @@ async function leerEntrenamientos(gestor: EntityManager, filtro: { alumnoId: num
     JOIN planes_de_entrenamiento p ON p.id = e.plan_id
     WHERE ${condicion}
     ORDER BY e.fecha DESC, e.id DESC
-  `, [valor]);
+  `, valores);
   if (filas.length === 0) return [];
 
   const entrenamientoIds = filas.map((fila) => Number(fila.id));
@@ -117,6 +139,7 @@ async function leerEntrenamientos(gestor: EntityManager, filtro: { alumnoId: num
     entrenamientoId: ejercicio.entrenamientoId,
     realizado: {
       id: ejercicio.id as number,
+      ejercicioDeRutinaId: ejercicio.ejercicioDeRutinaId,
       ejercicioId: ejercicio.ejercicioId,
       nombre: ejercicio.ejercicio.nombre,
       tipoDeMedicion: ejercicio.tipoDeMedicion,
@@ -162,7 +185,14 @@ export class RepositorioDeEntrenamientosTypeOrm extends RepositorioDeEntrenamien
         },
         buscarEjerciciosDeRutina: (rutinaId) =>
           gestor.getRepository(EsquemaDeEjercicioDeRutina).find({ where: { rutinaId }, order: { id: 'ASC' } }) as Promise<EjercicioDeRutina[]>,
-        registrar: (entrenamiento) => this.registrar(gestor, entrenamiento),
+        // Si hubiera más de uno del mismo día (registros anteriores), se completa el más reciente.
+        buscarEntrenamientoDelDia: async (planId, dia, fecha) => (await leerEntrenamientos(gestor, { alumnoId, planId, dia, fecha }))[0] ?? null,
+        crearEntrenamiento: async (entrenamiento) => (await gestor.getRepository(EsquemaDeEntrenamiento).save(entrenamiento)).id as number,
+        agregarEjercicio: (entrenamientoId, ejercicio) => agregarEjercicio(gestor, entrenamientoId, ejercicio),
+        reemplazarSeriesDelEjercicio: async (ejercicioDeEntrenamientoId, series) => {
+          await gestor.getRepository(EsquemaDeSerieDeEntrenamiento).delete({ ejercicioDeEntrenamientoId });
+          await guardarSeries(gestor, ejercicioDeEntrenamientoId, series);
+        },
       });
     });
   }
@@ -186,21 +216,5 @@ export class RepositorioDeEntrenamientosTypeOrm extends RepositorioDeEntrenamien
       for (const [ejercicioId, series] of seriesPorEjercicio) await guardarSeries(gestor, ejercicioId, series);
       await gestor.getRepository(EsquemaDeEntrenamiento).update({ id }, { modificadoEn: () => 'CURRENT_TIMESTAMP(3)' });
     });
-  }
-
-  private async registrar(gestor: EntityManager, { ejercicios, ...entrenamiento }: EntrenamientoNuevo): Promise<number> {
-    const guardado = await gestor.getRepository(EsquemaDeEntrenamiento).save(entrenamiento);
-    for (const { ejercicioId, orden, tipoDeMedicion, prescripcion, series } of ejercicios) {
-      const ejercicio = await gestor.getRepository(EsquemaDeEjercicioDeEntrenamiento).save({
-        entrenamientoId: guardado.id as number, ejercicioId, orden, tipoDeMedicion,
-        seriesPrescritas: prescripcion.series,
-        repeticionesPrescritas: prescripcion.repeticiones,
-        duracionPrescritaEnSegundos: prescripcion.duracionEnSegundos,
-        pesoPrescritoKg: prescripcion.pesoKg,
-        rirPrescrito: prescripcion.rir,
-      });
-      await guardarSeries(gestor, ejercicio.id as number, series);
-    }
-    return guardado.id as number;
   }
 }

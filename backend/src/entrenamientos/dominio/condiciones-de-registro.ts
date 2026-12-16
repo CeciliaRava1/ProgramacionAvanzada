@@ -3,7 +3,7 @@ import { comprobarDia, type EjercicioDeRutina } from '../../planes/dominio/ejerc
 import type { PlanConBaja } from '../../planes/dominio/plan-de-entrenamiento.js';
 import type { RutinaGuardada } from '../../planes/dominio/rutina.js';
 import { elegirPlanVigente } from '../../planes/dominio/vigencia-del-plan.js';
-import { DatosDeEntrenamientoInvalidosError, RegistroNoDisponibleError, type ErroresDeCampoDeEntrenamiento, type Prescripcion } from './entrenamiento.js';
+import { DatosDeEntrenamientoInvalidosError, RegistroNoDisponibleError, type Prescripcion } from './entrenamiento.js';
 
 /** RN-01: solo registra quien tiene un entrenador asignado. */
 export function exigirEntrenador(vinculacion: Vinculacion | null): void {
@@ -27,18 +27,16 @@ export function exigirDiaDeRutina(rutina: RutinaGuardada | null, dia: unknown): 
   return dia as number;
 }
 
-/** Cada ejercicio indicado debe ser del día elegido y aparecer una sola vez; se devuelven en el orden recibido. */
-export function elegirEjerciciosDelDia(ejerciciosDeRutina: EjercicioDeRutina[], dia: number, ids: number[]): EjercicioDeRutina[] {
-  if (ids.length === 0) throw new DatosDeEntrenamientoInvalidosError({ ejercicios: 'Registrá al menos un ejercicio.' });
-  const errores: ErroresDeCampoDeEntrenamiento = {};
-  const elegidos = ids.map((id, indice) => {
-    const ejercicio = ejerciciosDeRutina.find((elemento) => elemento.id === id && elemento.dia === dia);
-    if (!ejercicio) errores[`ejercicios.${indice}.ejercicioDeRutinaId`] = 'El ejercicio no pertenece a ese día de la rutina.';
-    else if (ids.indexOf(id) !== indice) errores[`ejercicios.${indice}.ejercicioDeRutinaId`] = 'El ejercicio está repetido.';
-    return ejercicio as EjercicioDeRutina;
-  });
-  if (Object.keys(errores).length) throw new DatosDeEntrenamientoInvalidosError(errores);
-  return elegidos;
+/** El ejercicio indicado debe ser del día elegido de la rutina. */
+export function elegirEjercicioDelDia(ejerciciosDeRutina: EjercicioDeRutina[], dia: number, id: number): EjercicioDeRutina {
+  const ejercicio = ejerciciosDeRutina.find((elemento) => elemento.id === id && elemento.dia === dia);
+  if (!ejercicio) throw new DatosDeEntrenamientoInvalidosError({ ejercicioDeRutinaId: 'El ejercicio no pertenece a ese día de la rutina.' });
+  return ejercicio;
+}
+
+/** Posición del ejercicio dentro de su día: el entrenamiento se muestra en el orden de la rutina, no en el de guardado. */
+export function ordenEnElDia(ejerciciosDeRutina: EjercicioDeRutina[], ejercicio: EjercicioDeRutina): number {
+  return ejerciciosDeRutina.filter((elemento) => elemento.dia === ejercicio.dia).findIndex((elemento) => elemento.id === ejercicio.id) + 1;
 }
 
 /** Copia la indicación de la rutina para que el entrenamiento la conserve aunque la rutina cambie. */

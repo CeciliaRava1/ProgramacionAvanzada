@@ -7,7 +7,7 @@ import { crearMiddlewareDeSesion } from '../usuarios/presentacion/middleware-de-
 import { ConsultarEntrenamientos } from './aplicacion/consultar-entrenamientos.js';
 import { ConsultarMetricas } from './aplicacion/consultar-metricas.js';
 import { ModificarEntrenamiento } from './aplicacion/modificar-entrenamiento.js';
-import { RegistrarEntrenamiento } from './aplicacion/registrar-entrenamiento.js';
+import { GuardarEjercicioDelEntrenamiento } from './aplicacion/guardar-ejercicio-del-entrenamiento.js';
 import { RepositorioDeEntrenamientos } from './dominio/repositorio-de-entrenamientos.js';
 import { RepositorioDeEntrenamientosTypeOrm } from './infraestructura/repositorio-de-entrenamientos-typeorm.js';
 import { EntrenamientosDeAlumnoController } from './presentacion/entrenamientos-de-alumno.controller.js';
@@ -22,7 +22,7 @@ const controladores = [MisEntrenamientosController, EntrenamientosDeAlumnoContro
   controllers: controladores,
   providers: [
     { provide: RepositorioDeEntrenamientos, inject: [DataSource], useFactory: (baseDeDatos: DataSource) => new RepositorioDeEntrenamientosTypeOrm(baseDeDatos) },
-    { provide: RegistrarEntrenamiento, inject: [RepositorioDeEntrenamientos], useFactory: (entrenamientos: RepositorioDeEntrenamientos) => new RegistrarEntrenamiento(entrenamientos) },
+    { provide: GuardarEjercicioDelEntrenamiento, inject: [RepositorioDeEntrenamientos], useFactory: (entrenamientos: RepositorioDeEntrenamientos) => new GuardarEjercicioDelEntrenamiento(entrenamientos) },
     { provide: ModificarEntrenamiento, inject: [RepositorioDeEntrenamientos], useFactory: (entrenamientos: RepositorioDeEntrenamientos) => new ModificarEntrenamiento(entrenamientos) },
     {
       provide: ConsultarEntrenamientos,

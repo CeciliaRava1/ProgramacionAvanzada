@@ -1,37 +1,41 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  registrarEntrenamiento, modificarEntrenamiento, consultarMisEntrenamientos, consultarEntrenamientosDelAlumno,
+  guardarEjercicioDelDia, modificarEntrenamiento, consultarMisEntrenamientos, consultarEntrenamientosDelAlumno,
   esEntrenamiento, leerErroresDeEntrenamiento, MENSAJES_DE_CONFLICTO,
 } from '../src/entrenamientos/entrenamientos.ts';
 
 const porRepeticiones = {
-  id: 11, ejercicioId: 6, nombre: 'Press de banca', tipoDeMedicion: 'repeticiones',
+  id: 11, ejercicioDeRutinaId: 70, ejercicioId: 6, nombre: 'Press de banca', tipoDeMedicion: 'repeticiones',
   prescripcion: { series: 3, repeticiones: 8, duracionEnSegundos: null, pesoKg: null, rir: 2 },
-  series: [{ numero: 1, repeticiones: 10, duracionEnSegundos: null, pesoKg: 20, rir: 2 }, { numero: 2, repeticiones: 8, duracionEnSegundos: null, pesoKg: 22.5, rir: 1 }],
+  series: [{ numero: 1, repeticiones: 10, duracionEnSegundos: null, pesoKg: 20, rir: 2 }, { numero: 2, repeticiones: 8, duracionEnSegundos: null, pesoKg: null, rir: 1 }],
 };
 const porTiempo = {
-  id: 12, ejercicioId: 7, nombre: 'Plancha', tipoDeMedicion: 'duracion',
+  id: 12, ejercicioDeRutinaId: null, ejercicioId: 7, nombre: 'Plancha', tipoDeMedicion: 'duracion',
   prescripcion: { series: 2, repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: null },
   series: [{ numero: 1, repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: 3 }],
 };
 const entrenamiento = { id: 3, planId: 2, planNombre: 'Plan inicial', dia: 1, fecha: '2026-12-15', ejercicios: [porRepeticiones, porTiempo] };
-const cuerpo = { dia: 1, ejercicios: [{ ejercicioDeRutinaId: 7, series: [{ repeticiones: 10, pesoKg: 20, rir: 2 }] }] };
+const cuerpo = { series: [{ repeticiones: 10, pesoKg: null, rir: 2 }] };
+const guardar = (senal) => guardarEjercicioDelDia(1, 70, cuerpo, senal);
 
-test('registra con POST, cookies y JSON, y espera 201 con un entrenamiento válido', async t => {
-  const simulacro = t.mock.method(globalThis, 'fetch', async () => Response.json(entrenamiento, { status: 201 }));
-  assert.deepEqual(await registrarEntrenamiento(cuerpo, t.signal), entrenamiento);
+test('guarda un ejercicio del día con PUT en su ruta, cookies y JSON, y espera 200 con el entrenamiento del día (US-37)', async t => {
+  const simulacro = t.mock.method(globalThis, 'fetch', async () => Response.json(entrenamiento));
+  assert.deepEqual(await guardar(t.signal), entrenamiento);
   const [url, opciones] = simulacro.mock.calls[0].arguments;
-  assert.equal(url, 'http://127.0.0.1:3000/usuarios/mi-planificacion/entrenamientos');
-  assert.equal(opciones.method, 'POST'); assert.equal(opciones.credentials, 'include');
+  assert.equal(url, 'http://127.0.0.1:3000/usuarios/mi-planificacion/entrenamientos/dia/1/ejercicios/70');
+  assert.equal(opciones.method, 'PUT'); assert.equal(opciones.credentials, 'include');
   assert.equal(opciones.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(opciones.body), cuerpo);
+  for (const [dia, id] of [[0, 70], [7, 70], [1, 0], [1, 1.5]]) await assert.rejects(guardarEjercicioDelDia(dia, id, cuerpo, t.signal), error => error.estado === 404);
+  assert.equal(simulacro.mock.callCount(), 1);
 });
 
 test('un 400 conserva los errores por campo con las claves del servidor', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'Datos inválidos', erroresDeCampo: { 'ejercicios.0.series.1.repeticiones': 'Entre 4 y 20.', dia: 'Día inválido.', otro: 'x', 'ejercicios.0.series.0.correo': 'x' } }, { status: 400 }));
-  await assert.rejects(registrarEntrenamiento(cuerpo, t.signal), error => error.estado === 400 &&
-    JSON.stringify(error.campos) === JSON.stringify({ 'ejercicios.0.series.1.repeticiones': 'Entre 4 y 20.', dia: 'Día inválido.' }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'Datos inválidos', erroresDeCampo: { 'series.1.repeticiones': 'Entre 0 y 20.', series: 'Entre 1 y 5.', dia: 'Día inválido.', ejercicioDeRutinaId: 'No es de ese día.', otro: 'x', 'series.0.correo': 'x' } }, { status: 400 }));
+  await assert.rejects(guardar(t.signal), error => error.estado === 400 &&
+    JSON.stringify(error.campos) === JSON.stringify({ 'series.1.repeticiones': 'Entre 0 y 20.', series: 'Entre 1 y 5.', dia: 'Día inválido.', ejercicioDeRutinaId: 'No es de ese día.' }));
+  assert.deepEqual(leerErroresDeEntrenamiento({ erroresDeCampo: { 'ejercicios.0.series.1.pesoKg': 'a', ejercicios: 'b' } }), { 'ejercicios.0.series.1.pesoKg': 'a', ejercicios: 'b' });
   assert.deepEqual(leerErroresDeEntrenamiento(null), {});
   assert.deepEqual(leerErroresDeEntrenamiento({ erroresDeCampo: [] }), {});
 });
@@ -39,17 +43,17 @@ test('un 400 conserva los errores por campo con las claves del servidor', async 
 test('un 409 muestra el motivo del servidor solo si es uno de los conocidos (RN-01)', async t => {
   for (const mensaje of MENSAJES_DE_CONFLICTO) {
     t.mock.method(globalThis, 'fetch', async () => Response.json({ message: mensaje }, { status: 409 }));
-    await assert.rejects(registrarEntrenamiento(cuerpo, t.signal), error => error.estado === 409 && error.message === mensaje);
+    await assert.rejects(guardar(t.signal), error => error.estado === 409 && error.message === mensaje);
   }
   t.mock.method(globalThis, 'fetch', async () => Response.json({ message: '<script>' }, { status: 409 }));
-  await assert.rejects(registrarEntrenamiento(cuerpo, t.signal), error => error.estado === 409 && error.message === 'No se pudo guardar el entrenamiento con tu plan actual.');
+  await assert.rejects(guardar(t.signal), error => error.estado === 409 && error.message === 'No se pudo guardar el entrenamiento con tu plan actual.');
 });
 
-test('rechaza un 201 con un entrenamiento inválido y avisa si no hay conexión', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ ...entrenamiento, fecha: '15/12/2026' }, { status: 201 }));
-  await assert.rejects(registrarEntrenamiento(cuerpo, t.signal), /respuesta del servidor no es válida/);
+test('rechaza un 200 con un entrenamiento inválido y avisa si no hay conexión', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ...entrenamiento, fecha: '15/12/2026' }));
+  await assert.rejects(guardar(t.signal), /respuesta del servidor no es válida/);
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('sin red'); });
-  await assert.rejects(registrarEntrenamiento(cuerpo, t.signal), /No se pudo confirmar el guardado/);
+  await assert.rejects(guardar(t.signal), /No se pudo confirmar el guardado/);
 });
 
 test('modifica con PUT en la ruta del entrenamiento y traduce 403 y 404 (US-38)', async t => {
@@ -84,8 +88,11 @@ test('el historial propio se consulta con GET y valida cada entrenamiento (US-39
 test('valida series coherentes con el tipo de medición (RN-11, RN-20)', () => {
   assert.equal(esEntrenamiento(entrenamiento), true);
   const conSerie = (ejercicio, serie) => ({ ...entrenamiento, ejercicios: [{ ...ejercicio, series: [{ ...ejercicio.series[0], ...serie }] }] });
+  // El peso es opcional (RN-20) y los registros anteriores no tienen ejercicio de rutina.
+  assert.equal(esEntrenamiento(conSerie(porRepeticiones, { pesoKg: null })), true);
+  assert.equal(esEntrenamiento({ ...entrenamiento, ejercicios: [{ ...porRepeticiones, ejercicioDeRutinaId: null }] }), true);
   for (const invalido of [
-    conSerie(porRepeticiones, { pesoKg: null }), conSerie(porRepeticiones, { repeticiones: 21 }), conSerie(porRepeticiones, { pesoKg: 300.5 }),
+    { ...entrenamiento, ejercicios: [{ ...porRepeticiones, ejercicioDeRutinaId: 0 }] }, conSerie(porRepeticiones, { pesoKg: -1 }), conSerie(porRepeticiones, { repeticiones: 21 }), conSerie(porRepeticiones, { pesoKg: 300.5 }),
     conSerie(porRepeticiones, { duracionEnSegundos: 30 }), conSerie(porRepeticiones, { rir: 9 }), conSerie(porRepeticiones, { numero: 2 }),
     conSerie(porTiempo, { pesoKg: 10 }), conSerie(porTiempo, { duracionEnSegundos: 61 }), conSerie(porTiempo, { repeticiones: 10 }),
     { ...entrenamiento, ejercicios: [{ ...porTiempo, tipoDeMedicion: 'otro' }] },

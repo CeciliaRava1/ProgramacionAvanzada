@@ -366,3 +366,7 @@
 .cumplimiento { display:grid; gap:var(--espacio-2); margin-bottom:var(--espacio-6); }
 .barra-de-progreso { height:12px; border:1px solid var(--color-edge); border-radius:6px; background:var(--color-field); overflow:hidden; }
 .barra-de-progreso > span { display:block; height:100%; background:var(--color-brand); }
+
+/* Registro por ejercicio: cada tarjeta guarda sola y muestra su estado junto al botón. */
+.ejercicio-para-registrar { display:grid; gap:var(--espacio-3); }
+.guardado-del-ejercicio { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--espacio-3); }

@@ -4,7 +4,7 @@ import type { TipoDeMedicion } from '../planes/limites-de-prescripcion.ts';
 const ETIQUETAS: Record<CampoDeSerie, string> = {
   repeticiones: 'Repeticiones',
   duracionEnSegundos: 'Duración (s)',
-  pesoKg: 'Peso (kg)',
+  pesoKg: 'Peso en kg (opcional)',
   rir: 'RIR (opcional)',
 };
 

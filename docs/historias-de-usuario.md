@@ -33,8 +33,8 @@ IDs retirados en la v9 (no se reutilizan): US-11, US-12, US-13 y US-14 (el catá
 - **RN-08** La fecha de inicio del plan la define el alumno. Debe ser la fecha actual o una futura, y puede cambiarla mientras no haya registrado ningún entrenamiento. No se pueden registrar entrenamientos antes de esa fecha. El plan vence 2 meses después de esa fecha.
 - **RN-09** El alumno decide la cantidad de días de su rutina semanal, entre 2 y 6. No hay programas.
 - **RN-10** Cada ejercicio de la rutina prescribe series (1 a 5), repeticiones (0 a 20) o duración (5 a 60 segundos), descanso entre series (30 segundos a 5 minutos) y, de forma opcional, RIR (0 a 8). El entrenador elige, para cada ejercicio de la rutina, si se mide por repeticiones o por duración: el catálogo no lo indica. El descanso lo define el plan y no lo carga el alumno. Los ejercicios salen del catálogo, que lo carga el sistema (con nombre, parte del cuerpo, equipamiento, músculo objetivo y una breve descripción) y es de solo lectura: ningún usuario lo modifica desde la aplicación.
-- **RN-11** Un entrenamiento registra, por serie, repeticiones o duración, peso (0 a 300 kg) y RIR realizados, para un día de la rutina del plan vigente. Los rangos de series, repeticiones y RIR valen tanto para lo prescrito como para lo realizado. El RIR es opcional en los dos casos: una serie sin RIR no cuenta en el RIR promedio. Una serie con 0 repeticiones cuenta en las series totales y en el cumplimiento, pero no en el peso máximo, la 1RM ni los récords, porque el peso no se levantó. No hay cronómetro.
-- **RN-12** El alumno puede registrar, modificar y consultar sus entrenamientos, sin plazo para modificar, pero no eliminarlos. Puede registrar más de un entrenamiento del mismo día de la rutina.
+- **RN-11** Un entrenamiento registra, por serie, repeticiones o duración, peso (0 a 300 kg) y RIR realizados, para un día de la rutina del plan vigente. Se guarda ejercicio por ejercicio: el primer ejercicio guardado crea el entrenamiento de ese día de la rutina en la fecha de hoy, los siguientes se suman a él y volver a guardar un ejercicio reemplaza sus series. Los rangos de series, repeticiones y RIR valen tanto para lo prescrito como para lo realizado. El peso y el RIR son opcionales en los dos casos: una serie sin RIR no cuenta en el RIR promedio y una serie sin peso no cuenta en el peso máximo, la 1RM ni los récords. Una serie con 0 repeticiones cuenta en las series totales y en el cumplimiento, pero no en el peso máximo, la 1RM ni los récords, porque el peso no se levantó. No hay cronómetro.
+- **RN-12** El alumno puede registrar, modificar y consultar sus entrenamientos, sin plazo para modificar, pero no eliminarlos. Los ejercicios de un mismo día de la rutina guardados en la misma fecha forman un solo entrenamiento.
 - **RN-13** Un día de entrenamiento se cuenta cuando el alumno asiste, es decir, cuando registra un entrenamiento. Si registra más de un entrenamiento el mismo día calendario, cuenta como un solo día de asistencia.
 - **RN-14** Eliminar un plan es una baja lógica. Se conservan los entrenamientos y lo necesario para las métricas.
 - **RN-15** Las alertas de vencimiento son avisos dentro de la app, sin mails.
@@ -777,22 +777,43 @@ Escenario: Alumno sin entrenador consulta sus planes anteriores
 ## 6. Entrenamientos y métricas
 
 ### US-37 — Registrar un entrenamiento
-Como alumno, quiero registrar las series, repeticiones, peso y RIR que realicé, para llevar el seguimiento de mi progreso.
+Como alumno, quiero registrar las series, repeticiones, peso y RIR que realicé, guardando cada ejercicio cuando lo termino, para llevar el seguimiento de mi progreso sin perder lo que ya cargué.
 ```gherkin
 Antecedentes:
   Dado un alumno vinculado con plan vigente y rutina
 
-Escenario: Registro correcto
-  Cuando registra un entrenamiento de un día de su rutina con repeticiones, peso y RIR por serie
-  Entonces el entrenamiento queda guardado con su fecha
+Escenario: Primer ejercicio del día
+  Cuando guarda un ejercicio del día 1 de su rutina con repeticiones y RIR por serie
+  Entonces se crea el entrenamiento de hoy para el día 1 con ese ejercicio
   Y cuenta como un día de asistencia
 
+Escenario: Ejercicios siguientes del mismo día
+  Dado que ya guardó un ejercicio del día 1 hoy
+  Cuando guarda otro ejercicio del día 1
+  Entonces el ejercicio se suma al mismo entrenamiento
+  Y el entrenamiento muestra los ejercicios en el orden de la rutina
+
+Escenario: Corregir un ejercicio ya guardado
+  Dado que ya guardó un ejercicio del día 1 hoy
+  Cuando lo vuelve a guardar con otros valores
+  Entonces se reemplazan sus series en el mismo entrenamiento
+
+Escenario: Salir y volver a la pantalla
+  Dado que guardó algunos ejercicios del día 1 hoy
+  Cuando vuelve a abrir el registro del día 1
+  Entonces ve esos ejercicios como guardados, con los valores que cargó
+
+Escenario: Serie sin peso
+  Cuando guarda una serie por repeticiones sin indicar el peso
+  Entonces la serie queda guardada sin peso
+  Y no cuenta en el peso máximo, la 1RM ni los récords
+
 Escenario: Ejercicio por tiempo
-  Cuando registra la duración y el RIR de cada serie de un ejercicio por tiempo
-  Entonces el entrenamiento queda guardado
+  Cuando guarda la duración y el RIR de cada serie de un ejercicio por tiempo
+  Entonces el ejercicio queda guardado
 
 Esquema del escenario: Límites de la duración realizada
-  Cuando registra una serie de un ejercicio por tiempo con <segundos> segundos
+  Cuando guarda una serie de un ejercicio por tiempo con <segundos> segundos
   Entonces el resultado es <resultado>
 
   Ejemplos:
@@ -802,11 +823,11 @@ Esquema del escenario: Límites de la duración realizada
     | 4        | rechazada: duración entre 5 y 60 s  |
     | 61       | rechazada: duración entre 5 y 60 s  |
 
-Escenario: Dos entrenamientos del mismo día de la rutina
-  Dado que ya registró un entrenamiento del día 1 de su rutina
-  Cuando registra otro entrenamiento del día 1
-  Entonces ambos entrenamientos quedan guardados
-  Y el día cuenta como un solo día de asistencia
+Escenario: Otro día de la rutina
+  Dado que ya guardó ejercicios del día 1 hoy
+  Cuando guarda un ejercicio del día 2
+  Entonces se crea otro entrenamiento para el día 2
+  Y el día calendario cuenta como un solo día de asistencia
 
 Esquema del escenario: Límites de los valores realizados
   Cuando registra una serie por repeticiones con <reps> repeticiones, <peso> kg y RIR <rir>
@@ -817,6 +838,7 @@ Esquema del escenario: Límites de los valores realizados
     | 0    | 0    | 0   | serie registrada              |
     | 20   | 300  | 8   | serie registrada              |
     | 10   | 50   | —   | serie registrada (sin RIR)    |
+    | 10   | —    | 2   | serie registrada (sin peso)   |
     | -1   | 50   | 2   | rechazada: reps entre 0 y 20  |
     | 21   | 50   | 2   | rechazada: reps entre 0 y 20  |
     | 10   | -1   | 2   | rechazada: peso entre 0 y 300 |

@@ -78,7 +78,6 @@ export function PanelDeModificacionDeEntrenamiento({ entrenamientoId, alVolver, 
       <FormularioDeEntrenamiento
         key={entrenamiento.id}
         ejerciciosIniciales={borradoresDelEntrenamiento(entrenamiento)}
-        permitirOmitir={false}
         textoDeGuardar="Guardar cambios"
         alGuardar={guardar}
         alCancelar={alVolver}

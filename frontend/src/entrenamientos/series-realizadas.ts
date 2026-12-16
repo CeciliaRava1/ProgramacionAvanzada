@@ -18,14 +18,13 @@ export interface BorradorDeEjercicio {
   tipoDeMedicion: TipoDeMedicion;
   prescripcion: string;
   sugerencia: BorradorDeSerie;
-  incluido: boolean;
   series: BorradorDeSerie[];
 }
 
 export interface SerieRealizada {
   repeticiones?: number;
   duracionEnSegundos?: number;
-  pesoKg?: number;
+  pesoKg?: number | null;
   rir: number | null;
 }
 
@@ -37,9 +36,9 @@ export interface SerieRegistrada {
   rir: number | null;
 }
 
-export interface CuerpoDeRegistro {
-  dia: number;
-  ejercicios: { ejercicioDeRutinaId: number; series: SerieRealizada[] }[];
+/** Cuerpo del guardado de un ejercicio del día; el día y el ejercicio van en la URL. */
+export interface CuerpoDeEjercicio {
+  series: SerieRealizada[];
 }
 
 export interface CuerpoDeModificacion {
@@ -56,13 +55,16 @@ interface Limite {
   mensaje: string;
 }
 
-// RN-11 y RN-20: los rangos realizados son los mismos que los prescritos; el peso es obligatorio por repeticiones y el RIR es opcional.
+// RN-11 y RN-20: los rangos realizados son los mismos que los prescritos; el peso y el RIR son opcionales.
 const LIMITES_REALIZADOS: Record<CampoDeSerie, Limite> = {
   repeticiones: { minimo: 0, maximo: 20, decimales: 0, mensaje: 'Ingresá repeticiones entre 0 y 20.' },
   duracionEnSegundos: { minimo: 5, maximo: 60, decimales: 0, mensaje: 'Ingresá una duración entre 5 y 60 s.' },
-  pesoKg: { minimo: 0, maximo: 300, decimales: 2, mensaje: 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales.' },
+  pesoKg: { minimo: 0, maximo: 300, decimales: 2, mensaje: 'Ingresá un peso entre 0 y 300 kg, o dejalo vacío.' },
   rir: { minimo: 0, maximo: 8, decimales: 0, mensaje: 'Ingresá un RIR entre 0 y 8, o dejalo vacío.' },
 };
+
+/** Campos que el alumno puede dejar vacíos: se envían como null. */
+const CAMPOS_OPCIONALES: CampoDeSerie[] = ['pesoKg', 'rir'];
 
 export const CAMPOS_DE_SERIE_POR_TIPO: Record<TipoDeMedicion, CampoDeSerie[]> = {
   repeticiones: ['repeticiones', 'pesoKg', 'rir'],
@@ -87,7 +89,7 @@ export function validarSerie(tipo: TipoDeMedicion, serie: BorradorDeSerie): Erro
   const errores: ErroresDeSerie = {};
 
   for (const campo of CAMPOS_DE_SERIE_POR_TIPO[tipo]) {
-    if (campo === 'rir' && serie.rir.trim() === '') {
+    if (CAMPOS_OPCIONALES.includes(campo) && serie[campo].trim() === '') {
       continue;
     }
 
@@ -106,91 +108,64 @@ export function validarCantidadDeSeries(cantidad: number): string | undefined {
     : `Registrá entre ${MINIMO_DE_SERIES} y ${MAXIMO_DE_SERIES} series.`;
 }
 
-/**
- * Errores de todo el formulario con las mismas claves que usa el servidor
- * ('ejercicios.0.series.1.repeticiones', 'ejercicios.0.series', 'ejercicios'); el índice es el del formulario.
- */
-export function validarEntrenamiento(ejercicios: BorradorDeEjercicio[]): Record<string, string> {
+/** Errores de las series de un ejercicio, con las claves que usa el servidor: 'series' y 'series.1.repeticiones'. */
+export function validarEjercicio(ejercicio: BorradorDeEjercicio): Record<string, string> {
   const errores: Record<string, string> = {};
+  const errorDeCantidad = validarCantidadDeSeries(ejercicio.series.length);
 
-  if (!ejercicios.some(ejercicio => ejercicio.incluido)) {
-    errores.ejercicios = 'Marcá al menos un ejercicio que hayas hecho.';
+  if (errorDeCantidad) {
+    errores.series = errorDeCantidad;
   }
 
-  ejercicios.forEach((ejercicio, indice) => {
-    if (!ejercicio.incluido) {
-      return;
+  ejercicio.series.forEach((serie, numero) => {
+    for (const [campo, mensaje] of Object.entries(validarSerie(ejercicio.tipoDeMedicion, serie))) {
+      errores[`series.${numero}.${campo}`] = mensaje;
     }
-
-    const errorDeCantidad = validarCantidadDeSeries(ejercicio.series.length);
-
-    if (errorDeCantidad) {
-      errores[`ejercicios.${indice}.series`] = errorDeCantidad;
-    }
-
-    ejercicio.series.forEach((serie, numero) => {
-      for (const [campo, mensaje] of Object.entries(validarSerie(ejercicio.tipoDeMedicion, serie))) {
-        errores[`ejercicios.${indice}.series.${numero}.${campo}`] = mensaje;
-      }
-    });
   });
 
   return errores;
 }
 
+/** Errores de todo el formulario de modificación, con las claves del servidor ('ejercicios.0.series.1.repeticiones'). */
+export function validarEntrenamiento(ejercicios: BorradorDeEjercicio[]): Record<string, string> {
+  return Object.assign({}, ...ejercicios.map((ejercicio, indice) => conPrefijoDeEjercicio(validarEjercicio(ejercicio), indice)));
+}
+
+/** Pasa las claves de un ejercicio suelto ('series.0.rir') a las del formulario ('ejercicios.2.series.0.rir'). */
+export function conPrefijoDeEjercicio(errores: Record<string, string>, indice: number): Record<string, string> {
+  return Object.fromEntries(Object.entries(errores).map(([clave, mensaje]) => [`ejercicios.${indice}.${clave}`, mensaje]));
+}
+
 function convertirSerie(tipo: TipoDeMedicion, serie: BorradorDeSerie): SerieRealizada {
-  const rir = serie.rir.trim() === '' ? null : interpretarNumero(serie.rir);
+  const opcional = (texto: string) => texto.trim() === '' ? null : interpretarNumero(texto);
 
   return tipo === 'duracion'
-    ? { duracionEnSegundos: interpretarNumero(serie.duracionEnSegundos), rir }
-    : { repeticiones: interpretarNumero(serie.repeticiones), pesoKg: interpretarNumero(serie.pesoKg), rir };
+    ? { duracionEnSegundos: interpretarNumero(serie.duracionEnSegundos), rir: opcional(serie.rir) }
+    : { repeticiones: interpretarNumero(serie.repeticiones), pesoKg: opcional(serie.pesoKg), rir: opcional(serie.rir) };
 }
 
-/** Cuerpo del POST: solo los ejercicios marcados como hechos y, por tipo, solo sus campos. */
-export function construirCuerpoDeRegistro(dia: number, ejercicios: BorradorDeEjercicio[]): CuerpoDeRegistro {
-  return {
-    dia,
-    ejercicios: ejercicios.filter(ejercicio => ejercicio.incluido).map(ejercicio => ({
-      ejercicioDeRutinaId: ejercicio.id,
-      series: ejercicio.series.map(serie => convertirSerie(ejercicio.tipoDeMedicion, serie)),
-    })),
-  };
+/** Cuerpo del PUT de un ejercicio del día: por tipo, solo sus campos. */
+export function construirCuerpoDeEjercicio(ejercicio: BorradorDeEjercicio): CuerpoDeEjercicio {
+  return { series: ejercicio.series.map(serie => convertirSerie(ejercicio.tipoDeMedicion, serie)) };
 }
 
-/** Cuerpo del PUT: solo cambian los valores de las series, nunca el día ni los ejercicios. */
+/** Cuerpo del PUT de modificación: solo cambian los valores de las series, nunca el día ni los ejercicios. */
 export function construirCuerpoDeModificacion(ejercicios: BorradorDeEjercicio[]): CuerpoDeModificacion {
   return {
-    ejercicios: ejercicios.filter(ejercicio => ejercicio.incluido).map(ejercicio => ({
+    ejercicios: ejercicios.map(ejercicio => ({
       ejercicioDeEntrenamientoId: ejercicio.id,
-      series: ejercicio.series.map(serie => convertirSerie(ejercicio.tipoDeMedicion, serie)),
+      series: construirCuerpoDeEjercicio(ejercicio).series,
     })),
   };
-}
-
-/**
- * Traduce los índices de ejercicio de las claves del servidor (que cuentan solo los ejercicios enviados)
- * a los índices del formulario, donde también están los ejercicios que el alumno no hizo.
- */
-export function reubicarErroresDeCampo(errores: Record<string, string>, ejercicios: BorradorDeEjercicio[]): Record<string, string> {
-  const indicesEnviados = ejercicios.flatMap((ejercicio, indice) => ejercicio.incluido ? [indice] : []);
-  const reubicados: Record<string, string> = {};
-
-  for (const [clave, mensaje] of Object.entries(errores)) {
-    const coincidencia = /^ejercicios\.(\d+)(\..*)?$/.exec(clave);
-    const indice = coincidencia ? indicesEnviados[Number(coincidencia[1])] : undefined;
-    reubicados[coincidencia && indice !== undefined ? `ejercicios.${indice}${coincidencia[2] ?? ''}` : clave] = mensaje;
-  }
-
-  return reubicados;
 }
 
 const formatoDeNumero = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
 
-/** "Serie 1: 10 rep · 20 kg · RIR 2" o "Serie 1: 30 s"; el RIR se omite si no se cargó. */
+/** "Serie 1: 10 rep · 20 kg · RIR 2" o "Serie 1: 30 s"; el peso y el RIR se omiten si no se cargaron. */
 export function formatearSerie(tipo: TipoDeMedicion, serie: SerieRegistrada): string {
   const valores = tipo === 'duracion'
     ? [`${serie.duracionEnSegundos} s`]
-    : [`${serie.repeticiones} rep`, `${formatoDeNumero.format(serie.pesoKg ?? 0)} kg`];
+    : [`${serie.repeticiones} rep`, serie.pesoKg === null ? '' : `${formatoDeNumero.format(serie.pesoKg)} kg`];
 
   return `Serie ${serie.numero}: ${[...valores, serie.rir === null ? '' : 'RIR ' + serie.rir].filter(Boolean).join(' · ')}`;
 }

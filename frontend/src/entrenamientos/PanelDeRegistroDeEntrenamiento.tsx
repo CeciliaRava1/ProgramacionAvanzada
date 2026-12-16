@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { consultarPlanificacion, consultarRutinaDelAlumno, ErrorDePlanificacion } from '../planes/planificacion-del-alumno.ts';
+import { hoyComoFecha } from '../planes/fechas-del-plan.ts';
 import { Icono } from '../interfaz/Icono.tsx';
-import { FormularioDeEntrenamiento } from './FormularioDeEntrenamiento.tsx';
-import { borradoresDelDia } from './borradores-de-entrenamiento.ts';
-import { registrarEntrenamiento } from './entrenamientos.ts';
-import { construirCuerpoDeRegistro, type BorradorDeEjercicio } from './series-realizadas.ts';
+import { EjercicioParaRegistrar, type EstadoDelEjercicio } from './EjercicioParaRegistrar.tsx';
+import { borradoresDelDia, conLoGuardado, ejerciciosGuardados, entrenamientoDeHoy } from './borradores-de-entrenamiento.ts';
+import { consultarMisEntrenamientos } from './entrenamientos.ts';
+import type { BorradorDeEjercicio } from './series-realizadas.ts';
 
-/** US-37: carga los ejercicios de un día de la rutina y registra lo que el alumno hizo. */
+/** US-37: el alumno registra el día ejercicio por ejercicio; cada uno se guarda por separado y se puede volver más tarde. */
 export function PanelDeRegistroDeEntrenamiento({ alumnoId, rutinaId, dia, alVolver, alRegistrar, alCambiarOcupado }: {
   alumnoId: number;
   rutinaId: number;
@@ -16,6 +17,8 @@ export function PanelDeRegistroDeEntrenamiento({ alumnoId, rutinaId, dia, alVolv
   alCambiarOcupado: (ocupado: boolean) => void;
 }) {
   const [ejercicios, setEjercicios] = useState<BorradorDeEjercicio[] | null>(null);
+  const [guardadosAlAbrir, setGuardadosAlAbrir] = useState<Set<number>>(new Set());
+  const [estados, setEstados] = useState<Record<number, EstadoDelEjercicio>>({});
   const [nombreDeRutina, setNombreDeRutina] = useState('');
   const [cargando, setCargando] = useState(true),
     [error, setError] = useState(''),
@@ -35,16 +38,23 @@ export function PanelDeRegistroDeEntrenamiento({ alumnoId, rutinaId, dia, alVolv
           throw new ErrorDePlanificacion('La rutina ya no está disponible.', 404);
         }
 
-        const detalle = await consultarRutinaDelAlumno(rutinaId, planificacion.plan.id, controlador.signal);
+        const [detalle, registrados] = await Promise.all([
+          consultarRutinaDelAlumno(rutinaId, planificacion.plan.id, controlador.signal),
+          consultarMisEntrenamientos(controlador.signal),
+        ]);
         const delDia = borradoresDelDia(detalle.ejercicios, dia);
 
         if (delDia.length === 0) {
           throw new ErrorDePlanificacion('Este día de la rutina no tiene ejercicios para registrar.', 404);
         }
 
+        // Lo que ya se guardó hoy en este día se muestra con sus valores, para seguir donde quedó.
+        const deHoy = entrenamientoDeHoy(registrados, planificacion.plan.id, dia, hoyComoFecha());
+
         if (!controlador.signal.aborted) {
           setNombreDeRutina(detalle.rutina.nombre);
-          setEjercicios(delDia);
+          setGuardadosAlAbrir(ejerciciosGuardados(deHoy));
+          setEjercicios(conLoGuardado(delDia, deHoy));
         }
       } catch (falla: unknown) {
         if (!controlador.signal.aborted) {
@@ -62,13 +72,14 @@ export function PanelDeRegistroDeEntrenamiento({ alumnoId, rutinaId, dia, alVolv
     return () => controlador.abort();
   }, [alumnoId, rutinaId, dia, intento]);
 
-  async function guardar(borradores: BorradorDeEjercicio[], senal: AbortSignal) {
-    await registrarEntrenamiento(construirCuerpoDeRegistro(dia, borradores), senal);
+  const cambiarEstado = useCallback((id: number, estado: EstadoDelEjercicio) => setEstados(valor => valor[id] === estado ? valor : { ...valor, [id]: estado }), []);
+  const valores = Object.values(estados);
+  const guardados = valores.filter(estado => estado === 'guardado' || estado === 'con-cambios').length;
+  const pendientes = valores.filter(estado => estado === 'con-cambios').length;
+  const guardando = valores.includes('guardando');
 
-    if (!senal.aborted) {
-      alRegistrar();
-    }
-  }
+  useEffect(() => alCambiarOcupado(guardando), [alCambiarOcupado, guardando]);
+  useEffect(() => () => alCambiarOcupado(false), [alCambiarOcupado]);
 
   return <section aria-label="Registrar entrenamiento" className="planificacion-del-alumno" aria-busy={cargando}>
     <button type="button" className="back" onClick={alVolver}><Icono nombre="atras" />Rutina</button>
@@ -86,15 +97,25 @@ export function PanelDeRegistroDeEntrenamiento({ alumnoId, rutinaId, dia, alVolv
       </div>}
     {!cargando && !error && ejercicios &&
       <>
-        <p className="field-hint">Destildá “Lo hice” en los ejercicios que no hiciste. Los campos ya traen lo que indicó tu entrenador: cambiá solo lo que hiciste distinto.</p>
-        <FormularioDeEntrenamiento
-          ejerciciosIniciales={ejercicios}
-          permitirOmitir
-          textoDeGuardar="Guardar entrenamiento"
-          alGuardar={guardar}
-          alCancelar={alVolver}
-          alCambiarOcupado={alCambiarOcupado}
-        />
+        <p className="field-hint">
+          Guardá cada ejercicio cuando lo termines; podés salir y seguir más tarde. Los campos ya traen lo que indicó tu entrenador y el peso es opcional.
+        </p>
+        <p role="status" className="row-meta">{guardados} de {ejercicios.length} ejercicios guardados</p>
+        <ul className="list ejercicios-para-registrar" aria-label="Ejercicios del día">
+          {ejercicios.map((ejercicio, indice) => <li key={ejercicio.id}>
+            <EjercicioParaRegistrar
+              indice={indice}
+              dia={dia}
+              inicial={ejercicio}
+              yaGuardado={guardadosAlAbrir.has(ejercicio.id)}
+              alCambiarEstado={cambiarEstado}
+            />
+          </li>)}
+        </ul>
+        {pendientes > 0 && <p role="status" className="notice row-meta falta">Hay ejercicios con cambios sin guardar.</p>}
+        <div className="form-actions en-linea">
+          <button type="button" className="primary" disabled={guardando || guardados === 0} onClick={alRegistrar}>Terminar entrenamiento</button>
+        </div>
       </>}
   </section>;
 }

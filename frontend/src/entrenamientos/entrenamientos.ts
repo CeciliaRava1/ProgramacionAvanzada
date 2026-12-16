@@ -1,6 +1,6 @@
 import { esRegistroConClaves } from '../validacion.ts';
 import type { TipoDeMedicion } from '../planes/limites-de-prescripcion.ts';
-import type { CuerpoDeModificacion, CuerpoDeRegistro, SerieRegistrada } from './series-realizadas.ts';
+import type { CuerpoDeEjercicio, CuerpoDeModificacion, SerieRegistrada } from './series-realizadas.ts';
 
 export interface PrescripcionDelEntrenamiento {
   series: number;
@@ -12,6 +12,8 @@ export interface PrescripcionDelEntrenamiento {
 
 export interface EjercicioDeEntrenamiento {
   id: number;
+  /** Ejercicio de la rutina del que salió; null en registros anteriores al guardado por ejercicio. */
+  ejercicioDeRutinaId: number | null;
   ejercicioId: number;
   nombre: string;
   tipoDeMedicion: TipoDeMedicion;
@@ -91,11 +93,11 @@ function esSerieRegistrada(valor: unknown, tipo: TipoDeMedicion, numero: number)
 
   return tipo === 'duracion'
     ? esEnteroEntre(valor.duracionEnSegundos, 5, 60) && valor.repeticiones === null && valor.pesoKg === null
-    : esEnteroEntre(valor.repeticiones, 0, 20) && esPeso(valor.pesoKg) && valor.duracionEnSegundos === null;
+    : esEnteroEntre(valor.repeticiones, 0, 20) && (valor.pesoKg === null || esPeso(valor.pesoKg)) && valor.duracionEnSegundos === null;
 }
 
 function esEjercicioDeEntrenamiento(valor: unknown): valor is EjercicioDeEntrenamiento {
-  if (!esRegistroConClaves(valor, ['id', 'ejercicioId', 'nombre', 'tipoDeMedicion', 'prescripcion', 'series'])) {
+  if (!esRegistroConClaves(valor, ['id', 'ejercicioDeRutinaId', 'ejercicioId', 'nombre', 'tipoDeMedicion', 'prescripcion', 'series'])) {
     return false;
   }
 
@@ -106,6 +108,7 @@ function esEjercicioDeEntrenamiento(valor: unknown): valor is EjercicioDeEntrena
   }
 
   return esIdentificador(valor.id) &&
+    (valor.ejercicioDeRutinaId === null || esIdentificador(valor.ejercicioDeRutinaId)) &&
     esIdentificador(valor.ejercicioId) &&
     esTexto(valor.nombre) &&
     esPrescripcion(valor.prescripcion, tipo) &&
@@ -146,7 +149,7 @@ export function leerErroresDeEntrenamiento(cuerpo: unknown): Record<string, stri
   }
 
   for (const [clave, mensaje] of Object.entries(erroresDeCampo)) {
-    if (/^(dia|ejercicios(\.\d+(\.series(\.\d+(\.(repeticiones|duracionEnSegundos|pesoKg|rir))?)?)?)?)$/.test(clave) &&
+    if (/^(dia|ejercicioDeRutinaId|(ejercicios\.\d+\.)?series(\.\d+(\.(repeticiones|duracionEnSegundos|pesoKg|rir))?)?|ejercicios(\.\d+)?)$/.test(clave) &&
       typeof mensaje === 'string' && mensaje.trim() !== '') {
       errores[clave] = mensaje;
     }
@@ -198,12 +201,12 @@ async function consultarLista(url: string, mensajeDe403: string, senal: AbortSig
 }
 
 /** Escritura de un entrenamiento propio: espera el código indicado y un Entrenamiento válido. */
-async function escribir(url: string, metodo: 'POST' | 'PUT', cuerpo: CuerpoDeRegistro | CuerpoDeModificacion, esperado: number, senal: AbortSignal): Promise<Entrenamiento> {
+async function escribir(url: string, cuerpo: CuerpoDeEjercicio | CuerpoDeModificacion, senal: AbortSignal): Promise<Entrenamiento> {
   let respuesta: Response;
 
   try {
     respuesta = await fetch(url, {
-      method: metodo,
+      method: 'PUT',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cuerpo),
@@ -213,7 +216,7 @@ async function escribir(url: string, metodo: 'POST' | 'PUT', cuerpo: CuerpoDeReg
     throw new ErrorDeEntrenamiento('No se pudo confirmar el guardado. Revisá tu historial antes de volver a intentar.');
   }
 
-  if (respuesta.status === esperado) {
+  if (respuesta.status === 200) {
     const valor: unknown = await respuesta.json().catch(() => null);
 
     if (!esEntrenamiento(valor)) {
@@ -240,15 +243,22 @@ async function escribir(url: string, metodo: 'POST' | 'PUT', cuerpo: CuerpoDeReg
   const mensajes: Record<number, string> = {
     401: 'Tu sesión venció. Volvé a iniciar sesión.',
     403: 'No tenés permiso para modificar este entrenamiento.',
-    404: 'El entrenamiento ya no está disponible.',
+    404: 'El ejercicio o el entrenamiento ya no está disponible.',
   };
 
   throw new ErrorDeEntrenamiento(mensajes[respuesta.status] ?? 'No se pudo guardar el entrenamiento. Intentá nuevamente.', respuesta.status);
 }
 
-/** US-37: registra un entrenamiento de un día de la rutina del plan vigente. */
-export function registrarEntrenamiento(cuerpo: CuerpoDeRegistro, senal: AbortSignal): Promise<Entrenamiento> {
-  return escribir(URL_PROPIA, 'POST', cuerpo, 201, senal);
+/**
+ * US-37: guarda un ejercicio del día de hoy. El primero crea el entrenamiento del día y los siguientes se suman;
+ * volver a guardarlo reemplaza sus series. Devuelve el entrenamiento del día completo.
+ */
+export async function guardarEjercicioDelDia(dia: number, ejercicioDeRutinaId: number, cuerpo: CuerpoDeEjercicio, senal: AbortSignal): Promise<Entrenamiento> {
+  if (!esEnteroEntre(dia, 1, 6) || !esIdentificador(ejercicioDeRutinaId)) {
+    throw new ErrorDeEntrenamiento('El ejercicio ya no está disponible.', 404);
+  }
+
+  return escribir(`${URL_PROPIA}/dia/${dia}/ejercicios/${ejercicioDeRutinaId}`, cuerpo, senal);
 }
 
 /** US-38: modifica los valores de las series de un entrenamiento propio. */
@@ -257,7 +267,7 @@ export async function modificarEntrenamiento(id: number, cuerpo: CuerpoDeModific
     throw new ErrorDeEntrenamiento('El entrenamiento ya no está disponible.', 404);
   }
 
-  return escribir(URL_PROPIA + '/' + id, 'PUT', cuerpo, 200, senal);
+  return escribir(URL_PROPIA + '/' + id, cuerpo, senal);
 }
 
 /** US-39: historial propio, del más nuevo al más antiguo. */

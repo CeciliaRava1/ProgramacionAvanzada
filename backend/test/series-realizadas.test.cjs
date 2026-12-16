@@ -22,16 +22,17 @@ test('una serie por repeticiones acepta los límites de RN-11 y rechaza lo que q
     { numero: 2, repeticiones: 20, duracionEnSegundos: null, pesoKg: 300, rir: 8 },
   ]]);
   assert.equal(validarSeriesRealizadas([{ tipoDeMedicion: 'repeticiones', series: [serie({ repeticiones: 10, pesoKg: 62.25, rir: 2 })] }])[0][0].pesoKg, 62.25);
+  // El peso es opcional (RN-20): la serie se guarda sin peso.
+  assert.equal(validarSeriesRealizadas([{ tipoDeMedicion: 'repeticiones', series: [serie({ repeticiones: 10, rir: 2 })] }])[0][0].pesoKg, null);
   // El RIR es opcional (RN-11).
   assert.equal(validarSeriesRealizadas([{ tipoDeMedicion: 'repeticiones', series: [serie({ repeticiones: 10, pesoKg: 50 })] }])[0][0].rir, null);
   const casos = [
     [{ repeticiones: -1, pesoKg: 50, rir: 2 }, 'repeticiones', 'Ingresá entre 0 y 20 repeticiones.'],
     [{ repeticiones: 21, pesoKg: 50, rir: 2 }, 'repeticiones', 'Ingresá entre 0 y 20 repeticiones.'],
     [{ repeticiones: 10.5, pesoKg: 50, rir: 2 }, 'repeticiones', 'Ingresá entre 0 y 20 repeticiones.'],
-    [{ repeticiones: 10, pesoKg: -1, rir: 2 }, 'pesoKg', 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales.'],
-    [{ repeticiones: 10, pesoKg: 301, rir: 2 }, 'pesoKg', 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales.'],
-    [{ repeticiones: 10, pesoKg: 10.123, rir: 2 }, 'pesoKg', 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales.'],
-    [{ repeticiones: 10, rir: 2 }, 'pesoKg', 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales.'],
+    [{ repeticiones: 10, pesoKg: -1, rir: 2 }, 'pesoKg', 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales, o dejalo vacío.'],
+    [{ repeticiones: 10, pesoKg: 301, rir: 2 }, 'pesoKg', 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales, o dejalo vacío.'],
+    [{ repeticiones: 10, pesoKg: 10.123, rir: 2 }, 'pesoKg', 'Ingresá un peso entre 0 y 300 kg, con hasta dos decimales, o dejalo vacío.'],
     [{ repeticiones: 10, pesoKg: 50, rir: 9 }, 'rir', 'Ingresá un RIR entre 0 y 8, o dejalo vacío.'],
     [{ repeticiones: 10, pesoKg: 50, rir: 2, duracionEnSegundos: 30 }, 'duracionEnSegundos', 'Un ejercicio por repeticiones no lleva duración.'],
   ];
@@ -64,7 +65,7 @@ test('cada ejercicio lleva de 1 a 5 series y los errores indican el ejercicio y 
 });
 
 test('las condiciones de registro siguen el orden de RN-01, RN-08 y RN-11', async () => {
-  const { exigirEntrenador, exigirPlanEnCurso, exigirDiaDeRutina, elegirEjerciciosDelDia, copiarPrescripcion } = await import('../dist/entrenamientos/dominio/condiciones-de-registro.js');
+  const { exigirEntrenador, exigirPlanEnCurso, exigirDiaDeRutina, elegirEjercicioDelDia, ordenEnElDia, copiarPrescripcion } = await import('../dist/entrenamientos/dominio/condiciones-de-registro.js');
   const { RegistroNoDisponibleError, DatosDeEntrenamientoInvalidosError } = await import('../dist/entrenamientos/dominio/entrenamiento.js');
   const hoy = '2026-12-16';
   const conMensaje = (tipo, mensaje) => (error) => error instanceof tipo && error.message === mensaje;
@@ -92,13 +93,9 @@ test('las condiciones de registro siguen el orden de RN-01, RN-08 y RN-11', asyn
     { id: 11, rutinaId: 5, ejercicioId: 101, dia: 1, cantidadDeSeries: 2, tipoDeMedicion: 'duracion', repeticionesRecomendadas: null, duracionRecomendadaEnSegundos: 30, pesoRecomendadoKg: null, descansoEnSegundos: 60, rirRecomendado: 3 },
     { id: 12, rutinaId: 5, ejercicioId: 102, dia: 2, cantidadDeSeries: 3, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 10, duracionRecomendadaEnSegundos: null, pesoRecomendadoKg: null, descansoEnSegundos: 90, rirRecomendado: 1 },
   ];
-  assert.deepEqual(elegirEjerciciosDelDia(ejercicios, 1, [11, 10]).map((ejercicio) => ejercicio.id), [11, 10]);
-  assert.throws(() => elegirEjerciciosDelDia(ejercicios, 1, []), conCampos({ ejercicios: 'Registrá al menos un ejercicio.' }));
-  assert.throws(() => elegirEjerciciosDelDia(ejercicios, 1, [10, 12, 99]), conCampos({
-    'ejercicios.1.ejercicioDeRutinaId': 'El ejercicio no pertenece a ese día de la rutina.',
-    'ejercicios.2.ejercicioDeRutinaId': 'El ejercicio no pertenece a ese día de la rutina.',
-  }));
-  assert.throws(() => elegirEjerciciosDelDia(ejercicios, 1, [10, 10]), conCampos({ 'ejercicios.1.ejercicioDeRutinaId': 'El ejercicio está repetido.' }));
+  assert.equal(elegirEjercicioDelDia(ejercicios, 1, 11).id, 11);
+  for (const id of [12, 99]) assert.throws(() => elegirEjercicioDelDia(ejercicios, 1, id), conCampos({ ejercicioDeRutinaId: 'El ejercicio no pertenece a ese día de la rutina.' }));
+  assert.deepEqual(ejercicios.map((ejercicio) => ordenEnElDia(ejercicios, ejercicio)), [1, 2, 1]);
   assert.deepEqual(copiarPrescripcion(ejercicios[0]), { series: 3, repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 });
   assert.deepEqual(copiarPrescripcion(ejercicios[1]), { series: 2, repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: 3 });
 });
@@ -120,4 +117,15 @@ test('la fecha de inicio no cambia cuando el plan ya tiene entrenamientos (US-45
   const { exigirPlanSinEntrenamientos, FechaDeInicioBloqueadaError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');
   assert.doesNotThrow(() => exigirPlanSinEntrenamientos(false));
   assert.throws(() => exigirPlanSinEntrenamientos(true), (error) => error instanceof FechaDeInicioBloqueadaError && error.message === 'Ya registraste entrenamientos: la fecha de inicio no se puede cambiar.');
+});
+
+test('un solo ejercicio se valida con rutas de error sin el prefijo de ejercicios', async () => {
+  const { validarSeriesDeUnEjercicio } = await import('../dist/entrenamientos/dominio/validar-series-realizadas.js');
+  const { DatosDeEntrenamientoInvalidosError } = await import('../dist/entrenamientos/dominio/entrenamiento.js');
+  assert.deepEqual(validarSeriesDeUnEjercicio({ tipoDeMedicion: 'repeticiones', series: [serie({ repeticiones: 0 })] }),
+    [{ numero: 1, repeticiones: 0, duracionEnSegundos: null, pesoKg: null, rir: null }]);
+  assert.throws(() => validarSeriesDeUnEjercicio({ tipoDeMedicion: 'repeticiones', series: [] }),
+    (error) => error instanceof DatosDeEntrenamientoInvalidosError && assert.deepEqual(error.erroresDeCampo, { series: 'Registrá entre 1 y 5 series.' }) === undefined);
+  assert.throws(() => validarSeriesDeUnEjercicio({ tipoDeMedicion: 'repeticiones', series: [serie({ repeticiones: 8, pesoKg: 400 })] }),
+    (error) => error instanceof DatosDeEntrenamientoInvalidosError && Boolean(error.erroresDeCampo['series.0.pesoKg']));
 });
