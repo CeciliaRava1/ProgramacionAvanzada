@@ -880,6 +880,14 @@
     "instrucciones": "Apoyá los antebrazos sobre la pelota suiza y extendé las piernas, formando una línea recta. Mantené el abdomen apretado y el cuerpo estable sin que la pelota se mueva. Respirá de forma constante y no dejes caer la cadera."
   },
   {
+    "identificador": "press-pallof",
+    "nombre": "Press pallof",
+    "parteDelCuerpo": "Abdomen",
+    "equipamiento": "Banda elástica",
+    "musculoObjetivo": "Oblicuos",
+    "instrucciones": "Enlazá una banda a un poste, y tomala con ambas manos. Pará de costado al poste, con los brazos pegados al pecho. Extendé los brazos al frente, y mantené la posición unos segundos sin que la banda te gire el torso. Volvé al pecho de forma controlada. Repetí todas las repeticiones de un lado y luego cambiá de lado."
+  },
+  {
     "identificador": "crunch-abdominal",
     "nombre": "Crunch abdominal",
     "parteDelCuerpo": "Abdomen",
