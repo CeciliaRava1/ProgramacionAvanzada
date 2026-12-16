@@ -4,9 +4,9 @@ Sistema de gestión de gimnasio y seguimiento de entrenamientos, pensado para us
 
 | Rol | Qué hace |
 |---|---|
-| **Administrador** | Crea, consulta, modifica y da de baja alumnos y entrenadores. |
-| **Entrenador** | Atiende solicitudes de alumnos, arma planes con rutinas y ejercicios del catálogo. |
-| **Alumno** | Solicita un entrenador, ve su plan y sus rutinas. |
+| **Administrador** | Crea, consulta, modifica y da de baja alumnos y entrenadores, ve qué cuentas tienen datos incompletos y consulta las métricas del gimnasio. |
+| **Entrenador** | Atiende solicitudes de alumnos, arma planes con rutinas y ejercicios del catálogo, ve qué le falta al plan de cada alumno y consulta sus entrenamientos y métricas. |
+| **Alumno** | Solicita un entrenador, elige sus días por semana y la fecha de inicio del plan, registra sus entrenamientos ejercicio por ejercicio y consulta sus métricas con gráficos. |
 
 Todo el proyecto (MySQL, backend, frontend y correo de desarrollo) corre en Docker. **No hace falta instalar Node.js ni MySQL** en tu equipo. Los comandos de `docker compose` son los mismos en Windows y en Ubuntu: solo cambia cómo se copia el archivo `.env`.
 
@@ -48,8 +48,8 @@ Los puertos **3000, 3306, 5173 y 8025** de tu equipo tienen que estar libres (si
 1. Clonar el repositorio y entrar en la carpeta:
 
    ```
-   git clone https://github.com/joaquinperez04/IyCS-Proyecto3.git
-   cd IyCS-Proyecto3
+   git clone https://github.com/CeciliaRava1/ProgramacionAvanzada.git
+   cd ProgramacionAvanzada
    ```
 
    Si estás revisando una rama de trabajo, cambiate a ella con `git switch <rama>` antes del paso 4.
@@ -80,7 +80,7 @@ Los puertos **3000, 3306, 5173 y 8025** de tu equipo tienen que estar libres (si
    docker compose up -d --build --wait
    ```
 
-   Al iniciar, el servicio `migrar` crea las tablas, carga el **catálogo de 151 ejercicios en español** y crea el administrador inicial. No hay que ejecutar nada más.
+   Al iniciar, el servicio `migrar` crea las tablas, carga el **catálogo de 152 ejercicios en español** y crea el administrador inicial. No hay que ejecutar nada más.
 
 5. Comprobar:
 
@@ -98,25 +98,33 @@ Cuenta de administrador de prueba (solo desarrollo local): **admin@example.test 
 
 Recorrido sugerido para ver todo el flujo:
 
-1. Entrar como **administrador**. En *Entrenadores* y *Alumnos*, usar **Crear entrenador** y **Crear alumno**. Probar también **Editar** y **Dar de baja**. Cada acción confirma con una alerta.
-2. Cerrar sesión y entrar como el **alumno** creado. En *Entrenadores*, enviar una solicitud al entrenador.
-3. Cerrar sesión y entrar como el **entrenador**. En las solicitudes, **Aceptar** o **Rechazar**.
-4. Como entrenador, abrir al alumno, **crear un plan**, agregarle una **rutina** y sumarle ejercicios del **catálogo** (hay buscador y filtros por parte del cuerpo y equipamiento).
-5. Volver a entrar como alumno y ver el plan y la rutina.
-6. **Recuperar la contraseña:** en el inicio de sesión, "¿Olvidaste tu contraseña?", escribir el correo y abrir <http://127.0.0.1:8025>. El correo trae un enlace que sirve **una sola vez** y vence en **1 hora**. No se envía nada fuera de tu equipo.
+1. Entrar como **administrador**. En *Entrenadores* y *Alumnos*, usar **Crear entrenador** y **Crear alumno** con nombre, apellido, correo, DNI y fecha de nacimiento (dd/mm/aaaa). Probar también **Editar** y **Dar de baja**. Si a una cuenta le falta el DNI o la fecha de nacimiento, la lista lo marca.
+2. Cerrar sesión y entrar como el **alumno** creado: el correo y, como contraseña, **su DNI sin puntos**. El sistema pide cambiar la contraseña antes de seguir.
+3. En el inicio del alumno aparecen avisos de lo que falta. Ir a *Entrenadores* y enviar una solicitud.
+4. Entrar como el **entrenador** (también con su DNI la primera vez). En *Solicitudes*, **Aceptar**. Abrir al alumno y **crear un plan**.
+5. Como alumno, elegir los **días por semana** y la **fecha de inicio** del plan (hoy, para poder registrar).
+6. Como entrenador, crear la **rutina** (se habilita cuando el alumno eligió sus días) y sumarle ejercicios del **catálogo**, que tiene buscador y filtros por parte del cuerpo y equipamiento. El inicio del entrenador avisa qué alumnos no tienen plan o rutina completa.
+7. Como alumno, abrir la rutina y tocar **Registrar entrenamiento de este día**. Cada ejercicio trae lo que indicó el entrenador y se guarda por separado con **Guardar ejercicio**: se puede salir y volver sin perder lo guardado. Al final, **Terminar entrenamiento**.
+8. Ver *Mis entrenamientos* (se pueden modificar) y *Mis métricas*: tarjetas, cumplimiento del plan y gráficos de asistencia, peso y RIR, cada uno con **Ver como tabla**. El entrenador ve las mismas métricas desde la ficha del alumno y el administrador ve los alumnos por entrenador en *Métricas*.
+9. **Recuperar la contraseña:** en el inicio de sesión, "¿Olvidaste tu contraseña?", escribir el correo y abrir <http://127.0.0.1:8025>. El correo trae un enlace que sirve **una sola vez** y vence en **1 hora**. No se envía nada fuera de tu equipo.
 
 ## Reglas del dominio
 
 Aclaraciones para no confundir un comportamiento esperado con un error:
 
 - **Las cuentas las crea el administrador.** No hay registro público: ni alumnos ni entrenadores se registran solos.
-- **Un correo, una cuenta.** Un mismo correo no puede ser alumno y entrenador a la vez; crear o editar con un correo repetido responde que ya existe.
+- **Un correo, una cuenta.** Un mismo correo no puede ser alumno y entrenador a la vez; crear o editar con un correo repetido responde que ya existe. Si la cuenta con ese correo está dada de baja y es del mismo tipo, crearla de nuevo la reactiva.
+- **Primer ingreso:** la contraseña inicial de alumnos y entrenadores es su **DNI sin puntos**, y el sistema obliga a cambiarla antes de usar el resto de las pantallas.
 - **Contraseña:** al menos 8 caracteres y sin espacios. El botón del "ojito" la muestra u oculta.
 - **Un alumno tiene un solo entrenador.** El alumno envía una solicitud; el entrenador la **acepta o rechaza**. El alumno puede cancelar su solicitud pendiente y finalizar su vinculación. Cuando el entrenador acepta, el alumno queda vinculado y se cancelan sus otras solicitudes pendientes.
 - **El entrenador solo ve a sus alumnos vinculados**, y solo ellos ven los planes que él les arma.
 - **Horario del entrenador:** se elige entre mañana, tarde y noche (puede ser más de uno) y es opcional.
 - **Baja lógica:** dar de baja no borra datos. La cuenta no puede iniciar sesión, se cierran sus sesiones, se finalizan sus vinculaciones y se cancelan sus solicitudes pendientes. Los datos y entrenamientos se conservan, y las cuentas dadas de baja se ven en el listado del administrador como "Dada de baja".
-- **Estructura de entrenamiento:** un alumno tiene un **plan**; el plan tiene **rutinas** (los días de entrenamiento); cada rutina tiene **ejercicios** tomados del catálogo, con series, repeticiones (0 a 20) o duración, descanso y, opcionalmente, peso y RIR. No existe el nivel "programa".
+- **Estructura de entrenamiento:** un alumno tiene un **plan**; el plan tiene **rutinas** (los días de entrenamiento); cada rutina tiene **ejercicios** tomados del catálogo, con series, repeticiones (0 a 20) o duración (5 a 60 s), descanso y, opcionalmente, peso y RIR. No existe el nivel "programa".
+- **Vigencia del plan:** el alumno elige sus **días por semana** y la **fecha de inicio**; el plan vence **2 meses** después. Desde 7 días antes del vencimiento, el alumno y su entrenador ven un aviso, y otro cuando ya venció. Sin fecha de inicio el plan no vence. Una vez registrado un entrenamiento, la fecha de inicio ya no se puede cambiar.
+- **Rutina y días:** el entrenador no puede crear la rutina hasta que el alumno elija sus días por semana; la rutina tiene esa cantidad de días.
+- **Registro de entrenamientos:** se registra sobre el plan vigente, desde su fecha de inicio y con un entrenador asignado. Se guarda **ejercicio por ejercicio**: el primero crea el entrenamiento de hoy para ese día de la rutina, los siguientes se suman a él y volver a guardar un ejercicio reemplaza sus series. El **peso y el RIR son opcionales** y se aceptan 0 repeticiones. Los entrenamientos se pueden modificar, pero no eliminar.
+- **Métricas:** series, repeticiones y RIR promedio, cumplimiento del plan (con tope de 100 %), evolución del peso, RIR por entrenamiento, asistencia semanal y récords. Una serie sin peso o con 0 repeticiones no cuenta para el peso máximo, la 1RM ni los récords. Varios entrenamientos el mismo día cuentan como un solo día de asistencia. El entrenador solo ve los entrenamientos de los planes que él creó.
 - **El catálogo es de solo lectura** y viene de `backend/datos/ejercicios.json`. Para agregar ejercicios, se edita ese archivo y se ejecuta `docker compose run --rm migrar` (es idempotente: actualiza por `identificador`, sin duplicar).
 - **Inicio de sesión:** 5 intentos por minuto; después responde que hay demasiados intentos y hay que esperar un minuto. Es una protección, no un error.
 - **Recuperar contraseña:** la pantalla siempre responde lo mismo, exista o no el correo, para no revelar qué cuentas existen. Si el correo pertenece a una cuenta dada de baja, no se envía nada. Un pedido nuevo invalida los enlaces anteriores y al cambiar la contraseña se cierran las sesiones de esa cuenta.
@@ -178,28 +186,44 @@ Variables del archivo `.env`:
 ## Estructura del proyecto
 
 ```
-docs/                     Historias de usuario (Gherkin) y diagrama de casos de uso
-compose.yaml              Servicios de Docker
-.env.example              Plantilla de configuración
-backend/                  NestJS + TypeORM + MySQL
-  datos/ejercicios.json   Catálogo de ejercicios en español (seed)
-  src/usuarios/           Cuentas, sesiones, solicitudes, recuperación de contraseña
-  src/planes/             Planes, rutinas y ejercicios
-  src/infraestructura/    Conexión, migraciones y semillas
-  test/                   Tests de integración
-frontend/                 React + Vite + Tailwind
-  src/autenticacion/      Inicio de sesión y recuperación
-  src/administracion/     Gestión de cuentas del administrador
-  src/entrenadores/       Panel del entrenador y solicitudes
-  src/planes/             Planes, rutinas y catálogo
-  src/interfaz/           Componentes comunes
+docs/                       Historias de usuario (Gherkin), diagrama de casos de uso,
+                            investigación de UX/UI y guía de instalación de Docker en Ubuntu
+compose.yaml                Servicios de Docker
+.env.example                Plantilla de configuración
+backend/                    NestJS + TypeORM + MySQL (capas dominio, aplicacion, infraestructura, presentacion)
+  datos/ejercicios.json     Catálogo de ejercicios en español (seed)
+  src/usuarios/             Cuentas, sesiones, solicitudes, vinculación y recuperación de contraseña
+  src/planes/               Planes, vigencia, rutinas, ejercicios y datos faltantes
+  src/entrenamientos/       Registro de entrenamientos y métricas
+  src/alertas/              Avisos de vencimiento del plan (tarea programada)
+  src/infraestructura/      Conexión, migraciones y semillas
+  test/                     Tests unitarios y de integración
+frontend/                   React + Vite + Tailwind + Recharts
+  src/autenticacion/        Inicio de sesión, primer ingreso y recuperación
+  src/registro/             Formulario de alta de cuentas
+  src/administracion/       Gestión de cuentas y métricas del administrador
+  src/entrenadores/         Inicio del entrenador, alumnos, solicitudes y vinculación
+  src/planes/               Planes, rutinas, catálogo y avisos del alumno
+  src/entrenamientos/       Registro, historial, métricas y gráficos
+  src/alertas/              Avisos de vencimiento
+  src/interfaz/             Componentes comunes (avisos, diálogos, campo de fecha, gráficos)
+  test/                     Tests de la lógica del frontend
 ```
 
 Todo el código y la base de datos están en español.
 
 ## Actualizar un entorno ya instalado
 
-Cuando una rama cambia el esquema de la base (por ejemplo, al pasar todo a español, quitar los programas o reescribir migraciones), hay que recrearla. **Esto borra los datos de desarrollo locales**:
+Las migraciones nuevas se aplican solas: el servicio `migrar` corre en cada `docker compose up`. Si solo cambiaron archivos de código, alcanza con:
+
+```
+git pull
+docker compose up -d --build --wait
+```
+
+El `--build` hace falta cuando cambian las dependencias (por ejemplo, al sumar Recharts para los gráficos). Tené en cuenta que la migración `0007` borra los planes viejos que habían quedado sin entrenador.
+
+Si una rama reescribió migraciones que ya habías aplicado (por ejemplo, al pasar todo a español o quitar los programas), hay que recrear la base. **Esto borra los datos de desarrollo locales**:
 
 ```
 git pull
@@ -224,7 +248,11 @@ Si tu `.env` es anterior a estos cambios y aparecen errores por variables, volv�
 | `Table ... doesn't exist` o errores de columnas después de un `git pull` | Cambió el esquema: `docker compose down -v` y `docker compose up --build`. |
 | El enlace de recuperación dice que no es válido | Ya se usó, venció (1 hora) o se pidió uno más nuevo. Pedir otro. |
 | No llega el correo de recuperación | En desarrollo no sale de tu equipo: está en <http://127.0.0.1:8025>. Si el correo es de una cuenta dada de baja, no se envía. |
-| "Ya existe una cuenta con ese correo" | Cada correo pertenece a una sola cuenta, activa o dada de baja. Usar otro correo. |
+| "Ya existe una cuenta con ese correo" | Cada correo pertenece a una sola cuenta. Si está dada de baja y es del mismo tipo, crearla de nuevo la reactiva; si es del otro tipo, usar otro correo. |
+| El alumno o el entrenador no pueden entrar con la contraseña | La primera vez la contraseña es el **DNI sin puntos**. Después, la que eligieron al cambiarla. |
+| "Crear rutina" está deshabilitado | El alumno todavía no eligió sus días por semana: tiene que hacerlo desde su inicio. |
+| Al registrar: "Necesitás un entrenador…", "Definí la fecha de inicio…" o "El plan todavía no empezó" | Se registra solo con entrenador asignado y plan vigente desde su fecha de inicio. Elegir una fecha de inicio de hoy o anterior. |
+| `Failed to resolve import "recharts"` o la pantalla de métricas no carga | La imagen del frontend es anterior a la dependencia nueva: `docker compose up -d --build frontend`. |
 | El catálogo de ejercicios aparece vacío | Falló la siembra al iniciar. Ver `docker compose logs migrar` y ejecutar `docker compose run --rm migrar`. |
 | El servicio `migrar` termina con error | Casi siempre es la base: `docker compose logs migrar mysql`. Si la base es vieja, `docker compose down -v`. |
 | Los cambios en el código no recargan (Windows) | El compose ya usa polling. Si se editó un archivo de configuración, ejecutar `docker compose up --build`. |
