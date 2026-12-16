@@ -5,6 +5,7 @@ import {
 import {
   CuentaDadaDeBajaError, CuentaNoEncontradaError, GestionarCuentas, type ResumenDeCuenta,
 } from '../aplicacion/gestionar-cuentas.js';
+import { MetricasDelGimnasio, type ResumenDeMetricas } from '../aplicacion/metricas-del-gimnasio.js';
 import { DatosDeUsuarioInvalidosError } from '../dominio/usuario.js';
 import { CorreoYaRegistradoError, type RolGestionado } from '../dominio/repositorio-de-usuarios.js';
 import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
@@ -22,7 +23,22 @@ function rolDe(tipo: string): RolGestionado {
 /** Gestión de alumnos y entrenadores exclusiva del administrador. */
 @Controller('usuarios/administrador')
 export class CuentasController {
-  constructor(@Inject(GestionarCuentas) private readonly cuentas: GestionarCuentas) {}
+  constructor(
+    @Inject(GestionarCuentas) private readonly cuentas: GestionarCuentas,
+    @Inject(MetricasDelGimnasio) private readonly metricasDelGimnasio: MetricasDelGimnasio,
+  ) {}
+
+  // Debe declararse antes de @Get(':tipo'): si no, 'metricas' se toma como tipo de cuenta.
+  @Get('metricas')
+  @UseGuards(GuardiaDeRol)
+  @RequerirRol('administrador')
+  async metricas(): Promise<ResumenDeMetricas> {
+    try {
+      return await this.metricasDelGimnasio.ejecutar();
+    } catch {
+      throw new InternalServerErrorException('No se pudieron consultar las métricas. Intentá nuevamente.');
+    }
+  }
 
   @Get(':tipo')
   @UseGuards(GuardiaDeRol)

@@ -4,14 +4,18 @@ import {
 } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import { CredencialesInvalidasError, IniciarSesion } from '../aplicacion/iniciar-sesion.js';
+import { CredencialesInvalidasError, IniciarSesion, usuarioDeSesion } from '../aplicacion/iniciar-sesion.js';
+import { CambiarContrasena, CuentaNoDisponibleError } from '../aplicacion/cambiar-contrasena.js';
 import { RepositorioDeUsuarios } from '../dominio/repositorio-de-usuarios.js';
+import { DatosDeUsuarioInvalidosError } from '../dominio/usuario.js';
 import { NOMBRE_DE_COOKIE_DE_SESION, RUTA_DE_COOKIE_DE_SESION } from './middleware-de-sesion.js';
+import { parsearCambioDeContrasena } from './cambiar-contrasena.request.js';
 
 @Controller('usuarios/sesion')
 export class SesionController {
   constructor(
     @Inject(IniciarSesion) private readonly iniciarSesion: IniciarSesion,
+    @Inject(CambiarContrasena) private readonly cambiarContrasena: CambiarContrasena,
     @Inject(RepositorioDeUsuarios) private readonly usuarios: RepositorioDeUsuarios,
   ) {}
 
@@ -48,7 +52,26 @@ export class SesionController {
       await new Promise<void>((resolver, rechazar) => peticion.session.destroy((error) => error ? rechazar(error) : resolver()));
       throw new UnauthorizedException('No hay una sesión activa.');
     }
-    return { id: usuario.id, nombre: usuario.nombre, apellido: usuario.apellido, correo: usuario.correo, rol: usuario.rol };
+    return usuarioDeSesion({ ...usuario, id: usuario.id });
+  }
+
+  // Disponible aunque la cuenta deba cambiar su contraseña: es la única operación que esa cuenta puede hacer.
+  @Post('contrasena')
+  @HttpCode(204)
+  @UseGuards(ThrottlerGuard)
+  async cambiarContrasenaActual(@Body() cuerpo: unknown, @Req() peticion: Request) {
+    const id = peticion.session.usuarioId;
+    if (!Number.isSafeInteger(id) || !id) throw new UnauthorizedException('No hay una sesión activa.');
+    const entrada = parsearCambioDeContrasena(cuerpo);
+    try {
+      await this.cambiarContrasena.ejecutar(id, entrada.contrasenaActual, entrada.contrasenaNueva);
+    } catch (error: unknown) {
+      if (error instanceof CuentaNoDisponibleError) throw new UnauthorizedException(error.message);
+      if (error instanceof DatosDeUsuarioInvalidosError) {
+        throw new BadRequestException({ message: error.message, erroresDeCampo: error.erroresDeCampo });
+      }
+      throw new InternalServerErrorException('No se pudo cambiar la contraseña. Intentá nuevamente.');
+    }
   }
 
   @Delete()

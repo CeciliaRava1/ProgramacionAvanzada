@@ -22,6 +22,8 @@ export class GuardiaDeRol implements CanActivate {
     if (!Number.isSafeInteger(id) || !id) throw new UnauthorizedException('Iniciá sesión para continuar.');
     const usuario = await this.usuarios.buscarPorId(id);
     if (!usuario || usuario.fechaBaja) throw new UnauthorizedException('Iniciá sesión para continuar.');
+    // Mientras debe cambiar la contraseña, ninguna ruta protegida responde; las de sesión no usan esta guardia.
+    if (usuario.debeCambiarContrasena) throw new ForbiddenException('Debés cambiar tu contraseña antes de continuar.');
     const rolRequerido = this.reflector.get(RequerirRol, contexto.getHandler());
     const rolesPermitidos = Array.isArray(rolRequerido) ? rolRequerido : [rolRequerido];
     if (!rolRequerido || !rolesPermitidos.includes(usuario.rol)) throw new ForbiddenException('No tenés permiso para realizar esta operación.');

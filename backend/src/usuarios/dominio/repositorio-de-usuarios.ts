@@ -1,11 +1,17 @@
-import type { DatosDeUsuario, Turno, Usuario } from './usuario.js';
+import type { Turno, Usuario } from './usuario.js';
+import type { DatosDePersona } from './datos-de-persona.js';
 
 export type UsuarioGuardado = Usuario & { id: number };
 export type RolGestionado = 'alumno' | 'entrenador';
 
 /** Datos que el administrador puede modificar; el horario solo aplica a entrenadores. */
-export interface CambiosDeCuenta extends DatosDeUsuario {
+export interface CambiosDeCuenta extends DatosDePersona {
   horario?: Turno[] | null;
+}
+
+/** Datos con los que se reactiva una cuenta dada de baja: se reemplaza también la contraseña. */
+export interface ReactivacionDeCuenta extends CambiosDeCuenta {
+  hashDeContrasena: string;
 }
 
 export class CorreoYaRegistradoError extends Error {
@@ -25,6 +31,13 @@ export abstract class RepositorioDeUsuarios {
   abstract guardar(usuario: Usuario): Promise<UsuarioGuardado>;
   /** Modifica una cuenta activa del rol indicado. Devuelve null si no existe o está dada de baja. */
   abstract modificar(id: number, rol: RolGestionado, cambios: CambiosDeCuenta): Promise<UsuarioGuardado | null>;
+  /**
+   * Reactiva una cuenta dada de baja del rol indicado, con sus datos nuevos, y exige cambiar la contraseña.
+   * Devuelve null si no existe o no está dada de baja.
+   */
+  abstract reactivar(id: number, rol: RolGestionado, cambios: ReactivacionDeCuenta): Promise<UsuarioGuardado | null>;
+  /** Reemplaza el hash y deja de exigir el cambio de contraseña. */
+  abstract cambiarContrasena(id: number, hashDeContrasena: string): Promise<void>;
   /**
    * Baja lógica: finaliza vinculaciones, cancela solicitudes pendientes y cierra sesiones.
    * Devuelve false si la cuenta no existe. Repetirla sobre una cuenta ya dada de baja no cambia nada.

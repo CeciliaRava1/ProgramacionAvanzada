@@ -23,6 +23,10 @@ import { RecuperacionController } from './presentacion/recuperacion.controller.j
 import { RestablecerContrasena, SolicitarRecuperacion } from './aplicacion/recuperar-contrasena.js';
 import { EnviadorDeCorreo, RepositorioDeRecuperaciones } from './dominio/recuperacion-de-contrasena.js';
 import { RepositorioDeRecuperacionesTypeOrm } from './infraestructura/repositorio-de-recuperaciones-typeorm.js';
+import { CambiarContrasena } from './aplicacion/cambiar-contrasena.js';
+import { MetricasDelGimnasio } from './aplicacion/metricas-del-gimnasio.js';
+import { RepositorioDeMetricas } from './dominio/repositorio-de-metricas.js';
+import { RepositorioDeMetricasTypeOrm } from './infraestructura/repositorio-de-metricas-typeorm.js';
 import { EnviadorDeCorreoSmtp } from './infraestructura/enviador-de-correo-smtp.js';
 import { origenDelFrontend } from './presentacion/middleware-de-sesion.js';
 
@@ -56,8 +60,23 @@ import { origenDelFrontend } from './presentacion/middleware-de-sesion.js';
     },
     {
       provide: GestionarCuentas,
+      inject: [RepositorioDeUsuarios, RepositorioDeSolicitudes],
+      useFactory: (usuarios: RepositorioDeUsuarios, solicitudes: RepositorioDeSolicitudes) => new GestionarCuentas(usuarios, solicitudes),
+    },
+    {
+      provide: RepositorioDeMetricas,
+      inject: [DataSource],
+      useFactory: (dataSource: DataSource) => new RepositorioDeMetricasTypeOrm(dataSource),
+    },
+    {
+      provide: MetricasDelGimnasio,
+      inject: [RepositorioDeMetricas],
+      useFactory: (metricas: RepositorioDeMetricas) => new MetricasDelGimnasio(metricas),
+    },
+    {
+      provide: CambiarContrasena,
       inject: [RepositorioDeUsuarios],
-      useFactory: (usuarios: RepositorioDeUsuarios) => new GestionarCuentas(usuarios),
+      useFactory: (usuarios: RepositorioDeUsuarios) => new CambiarContrasena(usuarios, verificarContrasena, hashearContrasena),
     },
     {
       provide: ListarEntrenadores,

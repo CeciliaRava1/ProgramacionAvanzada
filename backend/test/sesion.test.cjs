@@ -96,7 +96,8 @@ test('la sesión persiste, se renueva, rota, vence y se invalida al cerrar', { t
   assert.equal(respuesta.status, 200);
   assert.equal(respuesta.headers.get('cache-control'), 'no-store');
   const usuarioPublico = await respuesta.json();
-  assert.deepEqual(Object.keys(usuarioPublico).sort(), ['apellido', 'correo', 'id', 'nombre', 'rol']);
+  assert.deepEqual(Object.keys(usuarioPublico).sort(), ['apellido', 'correo', 'debeCambiarContrasena', 'id', 'nombre', 'rol']);
+  assert.equal(usuarioPublico.debeCambiarContrasena, false);
   const cookieOriginal = cookieDe(respuesta);
   const original = identificadorYHash(cookieOriginal);
   let registro = await db.getRepository(EsquemaDeSesion).findOneByOrFail({ hashDeId: original.hash });
@@ -141,6 +142,69 @@ test('la sesión persiste, se renueva, rota, vence y se invalida al cerrar', { t
   await db.getRepository(EsquemaDeSesion).update({ hashDeId: hashVencido }, { venceEn: new Date(Date.now() - 1000) });
   assert.equal((await llamar('GET', cookieQueVence)).status, 401);
   assert.equal(await db.getRepository(EsquemaDeSesion).countBy({ hashDeId: hashVencido }), 0);
+});
+
+test('el primer ingreso exige cambiar la contraseña inicial antes de usar las funciones protegidas', { timeout: 30000 }, async (t) => {
+  const { NestFactory } = await import('@nestjs/core');
+  const { DataSource } = await import('typeorm');
+  const { AppModule } = await import('../dist/app.module.js');
+  const { EsquemaDeUsuario } = await import('../dist/usuarios/infraestructura/repositorio-de-usuarios-typeorm.js');
+  const { hashearContrasena, verificarContrasena } = await import('../dist/usuarios/infraestructura/hash-de-contrasena.js');
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  await app.listen(0, '127.0.0.1');
+  const db = app.get(DataSource);
+  const usuarios = db.getRepository(EsquemaDeUsuario);
+  const correo = 'primer-ingreso-' + randomUUID() + '@example.test';
+  const dni = '31222333';
+  const alumno = await usuarios.save({
+    nombre: 'Nuevo', apellido: 'Ingreso', correo, rol: 'alumno', dni, fechaDeNacimiento: '2001-04-02',
+    debeCambiarContrasena: true, hashDeContrasena: await hashearContrasena(dni),
+  });
+  t.after(async () => {
+    try {
+      await db.query("DELETE FROM sesiones WHERE JSON_UNQUOTE(JSON_EXTRACT(datos, '$.usuarioId')) = ?", [String(alumno.id)]);
+      await usuarios.delete({ id: alumno.id });
+    } finally { await app.close(); }
+  });
+  const urlBase = await app.getUrl();
+  const llamar = (ruta, metodo, cookie, cuerpo) => fetch(urlBase + '/usuarios/' + ruta, {
+    method: metodo,
+    headers: { Origin: 'http://127.0.0.1:5173', ...(cookie ? { Cookie: cookie } : {}), ...(cuerpo === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(cuerpo === undefined ? {} : { body: JSON.stringify(cuerpo) }),
+  });
+
+  // La contraseña inicial es el DNI: el ingreso funciona y avisa que debe cambiarla.
+  const inicio = await llamar('sesion', 'POST', null, { correo, contrasena: dni });
+  assert.equal(inicio.status, 200);
+  const cookie = inicio.headers.getSetCookie().find((cabecera) => /Path=\/;/i.test(cabecera)).split(';')[0];
+  assert.equal((await inicio.json()).debeCambiarContrasena, true);
+  assert.equal((await (await llamar('sesion', 'GET', cookie)).json()).debeCambiarContrasena, true);
+
+  // Las rutas protegidas por rol quedan bloqueadas hasta cambiar la contraseña.
+  const bloqueada = await llamar('entrenadores', 'GET', cookie);
+  assert.equal(bloqueada.status, 403);
+  assert.equal((await bloqueada.json()).message, 'Debés cambiar tu contraseña antes de continuar.');
+
+  // El cambio exige la contraseña actual y una nueva válida (POST /sesion/contrasena admite 5 intentos por minuto).
+  const cambiar = (cuerpo) => llamar('sesion/contrasena', 'POST', cookie, cuerpo);
+  let respuesta = await cambiar({ contrasenaActual: 'incorrecta', contrasenaNueva: 'NuevaClave456' });
+  assert.equal(respuesta.status, 400);
+  assert.deepEqual(await respuesta.json(), { message: 'Revisá los datos ingresados.', erroresDeCampo: { contrasenaActual: 'La contraseña actual es incorrecta.' } });
+  respuesta = await cambiar({ contrasenaActual: dni, contrasenaNueva: 'corta' });
+  assert.equal(respuesta.status, 400);
+  assert.ok((await respuesta.json()).erroresDeCampo.contrasenaNueva);
+  assert.equal((await cambiar({ contrasenaActual: dni, contrasenaNueva: 'NuevaClave456', rol: 'administrador' })).status, 400);
+  assert.equal((await llamar('sesion/contrasena', 'POST', null, { contrasenaActual: dni, contrasenaNueva: 'NuevaClave456' })).status, 401);
+
+  respuesta = await cambiar({ contrasenaActual: dni, contrasenaNueva: 'NuevaClave456' });
+  assert.equal(respuesta.status, 204);
+  assert.equal((await llamar('entrenadores', 'GET', cookie)).status, 200);
+  assert.equal((await (await llamar('sesion', 'GET', cookie)).json()).debeCambiarContrasena, false);
+  const nuevo = await llamar('sesion', 'POST', null, { correo, contrasena: 'NuevaClave456' });
+  assert.equal(nuevo.status, 200);
+  assert.equal((await nuevo.json()).debeCambiarContrasena, false);
+  assert.equal((await llamar('sesion', 'POST', null, { correo, contrasena: dni })).status, 401);
+  assert.equal(await verificarContrasena('NuevaClave456', (await usuarios.findOneByOrFail({ id: alumno.id })).hashDeContrasena), true);
 });
 
 test('el sexto intento de ingreso en un minuto se limita', { timeout: 15000 }, async (t) => {

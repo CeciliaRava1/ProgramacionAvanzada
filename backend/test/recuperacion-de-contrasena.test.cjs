@@ -99,7 +99,8 @@ test('recuperación completa: un solo uso, vencimiento, cierre de sesiones y baj
   const correo = `recuperacion-${randomUUID()}@example.test`;
   const contrasenaInicial = 'Clave123';
   const hashInicial = await hashearContrasena(contrasenaInicial);
-  const entrenador = await usuarios.save({ nombre: 'Entre', apellido: 'Nador', correo, rol: 'entrenador', hashDeContrasena: hashInicial });
+  // Una cuenta que aún debe cambiar su contraseña inicial deja de deberlo al recuperarla.
+  const entrenador = await usuarios.save({ nombre: 'Entre', apellido: 'Nador', correo, rol: 'entrenador', hashDeContrasena: hashInicial, debeCambiarContrasena: true });
   creados.push(entrenador);
 
   const llamar = (ruta, metodo, cuerpo, cookie) => fetch(urlBase + ruta, {
@@ -142,6 +143,7 @@ test('recuperación completa: un solo uso, vencimiento, cierre de sesiones y baj
 
   const cambio = await restablecer(token, 'NuevaClave456');
   assert.equal(cambio.status, 204);
+  assert.equal((await db.query('SELECT debe_cambiar_contrasena AS debe FROM usuarios WHERE id = ?', [entrenador.id]))[0].debe, 0);
   // Se cierran las sesiones de la cuenta; la contraseña vieja ya no sirve y la nueva sí.
   assert.equal((await llamar('/usuarios/sesion', 'GET', null, cookieDelEntrenador)).status, 401);
   assert.equal((await iniciar(contrasenaInicial)).status, 401);

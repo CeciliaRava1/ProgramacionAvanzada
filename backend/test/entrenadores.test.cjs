@@ -34,6 +34,9 @@ test('la guardia consulta el rol actual y deniega rutas sin un rol declarado', a
   await assert.rejects(guardia.canActivate(contexto()), (error) => error.getStatus() === 401);
   usuario = { id: 1, rol: 'alumno', fechaBaja: new Date() };
   await assert.rejects(guardia.canActivate(contexto()), (error) => error.getStatus() === 401);
+  // Una cuenta que debe cambiar su contraseña no usa ninguna ruta protegida, aunque su rol sea el correcto.
+  usuario = { id: 1, rol: 'alumno', debeCambiarContrasena: true };
+  await assert.rejects(guardia.canActivate(contexto()), (error) => error.getStatus() === 403 && error.message === 'Debés cambiar tu contraseña antes de continuar.');
 });
 
 test('un fallo al consultar entrenadores no devuelve detalles internos', async () => {
@@ -85,7 +88,7 @@ test('HTTP y MySQL permiten consultar entrenadores solo a alumnos y conservan el
   assert.equal((await llamar('/usuarios/entrenadores', 'GET', cookies[1] + 'x')).status, 401);
   for (const cookie of [cookies[0], cookies[2]]) assert.equal((await llamar('/usuarios/entrenadores', 'GET', cookie)).status, 403);
   // Los turnos se guardan sin repetidos y en el orden mañana, tarde, noche.
-  const datosDelEntrenador = { nombre: 'Entrenador', apellido: 'Listado', correo: correos[3], contrasena, horario: ['noche', 'manana', 'manana'] };
+  const datosDelEntrenador = { nombre: 'Entrenador', apellido: 'Listado', correo: correos[3], dni: '28123456', fechaDeNacimiento: '1982-11-30', horario: ['noche', 'manana', 'manana'] };
   assert.equal((await llamar('/usuarios/entrenadores', 'POST', cookies[0], datosDelEntrenador)).status, 201);
   const entrenadorCreado = await usuarios.findOneByOrFail({ correo: correos[3] });
   assert.deepEqual(entrenadorCreado.horario, ['manana', 'noche']);

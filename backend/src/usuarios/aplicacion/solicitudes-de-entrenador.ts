@@ -1,6 +1,6 @@
 import {
   crearSolicitudDeEntrenador, responderSolicitudDeEntrenador, SolicitudEnConflictoError, SolicitudNoEncontradaError,
-  type EstadoDeSolicitud,
+  VinculacionNoEncontradaError, type EstadoDeSolicitud,
 } from '../dominio/solicitud-de-entrenador.js';
 import { RepositorioDeSolicitudes } from '../dominio/repositorio-de-solicitudes.js';
 import { RepositorioDeUsuarios } from '../dominio/repositorio-de-usuarios.js';
@@ -56,6 +56,30 @@ export class SolicitudesDeEntrenador {
       }
       await transaccion.guardarSolicitud(actualizada);
     });
+  }
+
+  /** El alumno finaliza su vinculación (RN-06). El plan y los entrenamientos se conservan. */
+  async finalizarComoAlumno(alumnoId: number): Promise<void> {
+    await this.solicitudes.conAlumno(alumnoId, async (transaccion) => {
+      if (!(await transaccion.buscarVinculacion())) throw new VinculacionNoEncontradaError('No tenés un entrenador asignado.');
+      await transaccion.eliminarVinculacion();
+    });
+  }
+
+  /** El entrenador finaliza la vinculación solo con un alumno que tiene asignado a él. */
+  async finalizarComoEntrenador(entrenadorId: number, alumnoId: number): Promise<void> {
+    const mensaje = 'No tenés un alumno vinculado con ese identificador.';
+    try {
+      await this.solicitudes.conAlumno(alumnoId, async (transaccion) => {
+        const vinculacion = await transaccion.buscarVinculacion();
+        if (vinculacion?.entrenadorId !== entrenadorId) throw new VinculacionNoEncontradaError(mensaje);
+        await transaccion.eliminarVinculacion();
+      });
+    } catch (error: unknown) {
+      // Un alumno inexistente se responde igual que uno ajeno: no se revela qué identificadores existen.
+      if (error instanceof SolicitudNoEncontradaError) throw new VinculacionNoEncontradaError(mensaje);
+      throw error;
+    }
   }
 
   private async resumenDelEntrenador(id: number): Promise<ResumenDeEntrenador> {

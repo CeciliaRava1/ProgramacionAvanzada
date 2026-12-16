@@ -4,7 +4,9 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { SolicitudesDeEntrenador } from '../aplicacion/solicitudes-de-entrenador.js';
-import { SolicitudEnConflictoError, SolicitudNoEncontradaError, SolicitudSinPermisoError } from '../dominio/solicitud-de-entrenador.js';
+import {
+  SolicitudEnConflictoError, SolicitudNoEncontradaError, SolicitudSinPermisoError, VinculacionNoEncontradaError,
+} from '../dominio/solicitud-de-entrenador.js';
 import { RequerirRol, GuardiaDeRol } from './guardia-de-rol.js';
 
 function idPositivo(valor: unknown): number {
@@ -60,18 +62,36 @@ export class SolicitudesDeEntrenadorController {
     return this.ejecutar(() => this.solicitudes.responder(id, peticion.session.usuarioId!, 'rechazada'));
   }
 
+  // RN-24: solo el alumno cancela su solicitud pendiente.
   @Delete(':id')
   @HttpCode(204)
-  @RequerirRol(['alumno', 'entrenador'])
+  @RequerirRol('alumno')
   cancelar(@Param('id') idCrudo: string, @Req() peticion: Request) {
     const id = idPositivo(idCrudo);
     return this.ejecutar(() => this.solicitudes.responder(id, peticion.session.usuarioId!, 'cancelada'));
   }
 
+  @Post('vinculacion/finalizar')
+  @HttpCode(204)
+  @RequerirRol('alumno')
+  finalizarComoAlumno(@Req() peticion: Request) {
+    return this.ejecutar(() => this.solicitudes.finalizarComoAlumno(peticion.session.usuarioId!));
+  }
+
+  @Post('vinculacion/:alumnoId/finalizar')
+  @HttpCode(204)
+  @RequerirRol('entrenador')
+  finalizarComoEntrenador(@Param('alumnoId') idCrudo: string, @Req() peticion: Request) {
+    const alumnoId = idPositivo(idCrudo);
+    return this.ejecutar(() => this.solicitudes.finalizarComoEntrenador(peticion.session.usuarioId!, alumnoId));
+  }
+
   private async ejecutar<T>(accion: () => Promise<T>): Promise<T> {
     try { return await accion(); }
     catch (error: unknown) {
-      if (error instanceof SolicitudNoEncontradaError) throw new NotFoundException(error.message);
+      if (error instanceof SolicitudNoEncontradaError || error instanceof VinculacionNoEncontradaError) {
+        throw new NotFoundException(error.message);
+      }
       if (error instanceof SolicitudEnConflictoError) throw new ConflictException(error.message);
       if (error instanceof SolicitudSinPermisoError) throw new ForbiddenException(error.message);
       throw new InternalServerErrorException('No se pudo completar la operación. Intentá nuevamente.');

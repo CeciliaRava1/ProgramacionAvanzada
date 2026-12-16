@@ -18,6 +18,12 @@ export interface Usuario extends DatosDeUsuario {
   horario?: Turno[] | null;
   /** Baja lógica: una cuenta dada de baja conserva sus datos pero no puede operar. */
   fechaBaja?: Date | null;
+  /** Identificación de la persona; null en cuentas cargadas antes de pedir estos datos. */
+  dni?: string | null;
+  /** Formato YYYY-MM-DD; null en cuentas cargadas antes de pedir estos datos. */
+  fechaDeNacimiento?: string | null;
+  /** Mientras es true, la cuenta solo puede cambiar su contraseña o cerrar sesión. */
+  debeCambiarContrasena?: boolean;
 }
 
 export class DatosDeUsuarioInvalidosError extends Error {

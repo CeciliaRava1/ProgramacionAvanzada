@@ -8,7 +8,7 @@ export function parsearModificacionDeCuenta(cuerpo: unknown, rol: RolGestionado)
     throw new BadRequestException('El cuerpo debe ser un objeto JSON.');
   }
   const entrada = cuerpo as Record<string, unknown>;
-  const campos = ['nombre', 'apellido', 'correo'];
+  const campos = ['nombre', 'apellido', 'correo', 'dni', 'fechaDeNacimiento'];
   const camposPermitidos = rol === 'entrenador' ? [...campos, 'horario'] : campos;
   if (Object.keys(entrada).some((campo) => !camposPermitidos.includes(campo))) {
     throw new BadRequestException('La solicitud contiene campos no permitidos.');
@@ -30,6 +30,8 @@ export function parsearModificacionDeCuenta(cuerpo: unknown, rol: RolGestionado)
     nombre: entrada.nombre as string,
     apellido: entrada.apellido as string,
     correo: entrada.correo as string,
+    dni: entrada.dni as string,
+    fechaDeNacimiento: entrada.fechaDeNacimiento as string,
     ...(rol === 'entrenador' ? { horario: entrada.horario } : {}),
   };
 }

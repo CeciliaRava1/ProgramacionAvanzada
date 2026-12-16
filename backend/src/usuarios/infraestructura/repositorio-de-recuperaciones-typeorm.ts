@@ -30,7 +30,8 @@ export class RepositorioDeRecuperacionesTypeOrm extends RepositorioDeRecuperacio
       );
       if (filas.length !== 1) return false;
       const usuarioId = filas[0].usuario_id;
-      await manager.query('UPDATE usuarios SET hash_de_contrasena = ? WHERE id = ?', [hashDeContrasenaNueva, usuarioId]);
+      // Recuperar la contraseña también cumple el cambio obligatorio del primer ingreso.
+      await manager.query('UPDATE usuarios SET hash_de_contrasena = ?, debe_cambiar_contrasena = 0 WHERE id = ?', [hashDeContrasenaNueva, usuarioId]);
       await manager.query('UPDATE recuperaciones_de_contrasena SET usado_en = ? WHERE usuario_id = ? AND usado_en IS NULL', [ahora, usuarioId]);
       await manager.query("DELETE FROM sesiones WHERE JSON_UNQUOTE(JSON_EXTRACT(datos, '$.usuarioId')) = ?", [String(usuarioId)]);
       return true;

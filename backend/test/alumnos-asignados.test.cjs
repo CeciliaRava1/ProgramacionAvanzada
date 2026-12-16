@@ -59,13 +59,13 @@ test('HTTP y MySQL muestran solo alumnos vinculados al entrenador de la sesión'
     ...(cuerpo === undefined ? {} : { body: JSON.stringify(cuerpo) }),
   });
   const cookies = [];
-  for (const cuenta of [entrenador, otroEntrenador, alumno, administrador]) {
+  for (const cuenta of [entrenador, otroEntrenador, alumno, administrador, alumnoPendiente]) {
     const respuesta = await llamar('sesion', null, 'POST', { correo: cuenta.correo, contrasena });
     assert.equal(respuesta.status, 200);
     await respuesta.arrayBuffer();
     cookies.push(respuesta.headers.getSetCookie().find((cabecera) => /Path=\/;/i.test(cabecera)).split(';')[0]);
   }
-  const [cookieEntrenador, cookieOtroEntrenador, cookieAlumno, cookieAdministrador] = cookies;
+  const [cookieEntrenador, cookieOtroEntrenador, cookieAlumno, cookieAdministrador, cookiePendiente] = cookies;
   assert.equal((await llamar('alumnos')).status, 401);
   for (const cookie of [cookieAlumno, cookieAdministrador]) assert.equal((await llamar('alumnos', cookie)).status, 403);
   let respuesta = await llamar('alumnos', cookieEntrenador);
@@ -88,7 +88,9 @@ test('HTTP y MySQL muestran solo alumnos vinculados al entrenador de la sesión'
   }
   for (const accion of ['rechazar', 'cancelar']) {
     const solicitud = await solicitudes.enviar(alumnoPendiente.id, entrenador.id);
-    assert.equal((await llamar(`solicitudes-de-entrenador/${solicitud.id}${accion === 'cancelar' ? '' : '/' + accion}`, cookieEntrenador, accion === 'cancelar' ? 'DELETE' : 'POST')).status, 204);
+    // RN-24: solo el alumno cancela; el entrenador rechaza.
+    const cookie = accion === 'cancelar' ? cookiePendiente : cookieEntrenador;
+    assert.equal((await llamar(`solicitudes-de-entrenador/${solicitud.id}${accion === 'cancelar' ? '' : '/' + accion}`, cookie, accion === 'cancelar' ? 'DELETE' : 'POST')).status, 204);
   }
   await solicitudes.enviar(alumnoPendiente.id, entrenador.id);
   const esperados = [alumnoPublico(segundoAlumno), alumnoPublico(alumno)];

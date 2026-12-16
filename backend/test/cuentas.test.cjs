@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { randomUUID } = require('node:crypto');
 
-const datosValidos = { nombre: ' Nombre ', apellido: ' Apellido ', correo: ' NUEVO@example.test ' };
+const datosValidos = { nombre: ' Nombre ', apellido: ' Apellido ', correo: ' NUEVO@example.test ', dni: ' 87654321 ', fechaDeNacimiento: '1985-03-09' };
 
 test('el servicio entrega solo datos públicos de la cuenta e identifica la baja', async () => {
   const { GestionarCuentas } = await import('../dist/usuarios/aplicacion/gestionar-cuentas.js');
@@ -17,7 +17,11 @@ test('el servicio entrega solo datos públicos de la cuenta e identifica la baja
     { id: 2, nombre: 'Ana', apellido: 'Paz', correo: 'ana@example.test', activa: false, horario: [] },
   ]);
   // Los alumnos no tienen horario y nunca se expone el hash.
-  assert.deepEqual(await cuentas.listar('alumno'), [{ id: 3, nombre: 'Ana', apellido: 'Paz', correo: 'ana@example.test', activa: true }]);
+  const alumnoBase = { ...base, id: 3, rol: 'alumno' };
+  const conVinculo = new GestionarCuentas({ buscarPorRol: async () => [alumnoBase] }, { buscarVinculacionesActivas: async () => [{ alumnoId: 3, entrenadorId: 1, nombre: 'Leo', apellido: 'Ruiz' }] });
+  assert.deepEqual(await conVinculo.listar('alumno'), [{ id: 3, nombre: 'Ana', apellido: 'Paz', correo: 'ana@example.test', activa: true, entrenador: { id: 1, nombre: 'Leo', apellido: 'Ruiz' } }]);
+  const sinVinculo = new GestionarCuentas({ buscarPorRol: async () => [alumnoBase] }, { buscarVinculacionesActivas: async () => [] });
+  assert.deepEqual(await sinVinculo.listar('alumno'), [{ id: 3, nombre: 'Ana', apellido: 'Paz', correo: 'ana@example.test', activa: true, entrenador: null }]);
 });
 
 test('modificar valida antes de consultar, normaliza y distingue cuentas inexistentes o dadas de baja', async () => {
@@ -31,8 +35,8 @@ test('modificar valida antes de consultar, normaliza y distingue cuentas inexist
   const cuentas = new GestionarCuentas(repositorio);
 
   const guardada = await cuentas.modificar('entrenador', 5, { ...datosValidos, horario: ['noche', 'manana'] });
-  assert.deepEqual(llamadas[0], [5, 'entrenador', { nombre: 'Nombre', apellido: 'Apellido', correo: 'nuevo@example.test', horario: ['manana', 'noche'] }]);
-  assert.deepEqual(guardada, { id: 5, nombre: 'Nombre', apellido: 'Apellido', correo: 'nuevo@example.test', activa: true, horario: ['manana', 'noche'] });
+  assert.deepEqual(llamadas[0], [5, 'entrenador', { nombre: 'Nombre', apellido: 'Apellido', correo: 'nuevo@example.test', dni: '87654321', fechaDeNacimiento: '1985-03-09', horario: ['manana', 'noche'] }]);
+  assert.deepEqual(guardada, { id: 5, nombre: 'Nombre', apellido: 'Apellido', correo: 'nuevo@example.test', activa: true, dni: '87654321', fechaDeNacimiento: '1985-03-09', horario: ['manana', 'noche'] });
   // Reemplazo: omitir el horario lo deja sin turnos.
   await cuentas.modificar('entrenador', 5, datosValidos);
   assert.equal(llamadas[1][2].horario, null);
@@ -43,7 +47,7 @@ test('modificar valida antes de consultar, normaliza y distingue cuentas inexist
   assert.equal('horario' in llamadas[2][2], false);
 
   const estricto = new GestionarCuentas({ buscarPorId: async () => assert.fail('No debe consultar con datos inválidos.') });
-  for (const cambio of [{ nombre: ' ' }, { correo: 'incorrecto' }, { horario: ['atardecer'] }]) {
+  for (const cambio of [{ nombre: ' ' }, { correo: 'incorrecto' }, { horario: ['atardecer'] }, { dni: '123456' }, { fechaDeNacimiento: '2999-01-01' }]) {
     await assert.rejects(estricto.modificar('entrenador', 5, { ...datosValidos, ...cambio }), { message: 'Revisá los datos ingresados.' });
   }
 
@@ -75,6 +79,7 @@ test('la entrada HTTP de modificación acepta solo los campos permitidos para ca
   assert.equal(parsearModificacionDeCuenta({ ...datosValidos, horario: null }, 'entrenador').horario, null);
   for (const [entrada, rol] of [
     [null, 'alumno'], [[], 'alumno'], [{}, 'alumno'], [{ ...datosValidos, correo: 1 }, 'alumno'],
+    [{ ...datosValidos, dni: 87654321 }, 'alumno'], [{ ...datosValidos, fechaDeNacimiento: undefined }, 'entrenador'],
     [{ ...datosValidos, rol: 'administrador' }, 'alumno'], [{ ...datosValidos, contrasena: 'Clave123' }, 'entrenador'], [{ ...datosValidos, id: 4 }, 'entrenador'],
     [{ ...datosValidos, horario: ['manana'] }, 'alumno'], [{ ...datosValidos, horario: 'manana' }, 'entrenador'], [{ ...datosValidos, horario: [1] }, 'entrenador'],
   ]) {
@@ -142,7 +147,7 @@ test('HTTP y MySQL permiten al administrador consultar, modificar y dar de baja 
   const [cookieAdministrador, cookieAlumno, cookieOtroAlumno, cookieEntrenador] = sesiones.map((sesion) => sesion.cookie);
 
   // Solo el administrador entra, con sesión y origen válidos.
-  for (const [ruta, metodo, cuerpo] of [['administrador/alumnos', 'GET'], ['administrador/entrenadores', 'GET'], [`administrador/alumnos/${alumno.id}`, 'PUT', datosValidos], [`administrador/entrenadores/${entrenador.id}`, 'DELETE']]) {
+  for (const [ruta, metodo, cuerpo] of [['administrador/alumnos', 'GET'], ['administrador/entrenadores', 'GET'], ['administrador/metricas', 'GET'], [`administrador/alumnos/${alumno.id}`, 'PUT', datosValidos], [`administrador/entrenadores/${entrenador.id}`, 'DELETE']]) {
     assert.equal((await llamar(ruta, metodo, null, cuerpo)).status, 401, `${metodo} ${ruta} sin sesión`);
     for (const cookie of [cookieAlumno, cookieEntrenador]) assert.equal((await llamar(ruta, metodo, cookie, cuerpo)).status, 403, `${metodo} ${ruta} sin permiso`);
     if (metodo !== 'GET') assert.equal((await llamar(ruta, metodo, cookieAdministrador, cuerpo, 'http://otro.example')).status, 403, `${metodo} ${ruta} con otro origen`);
@@ -154,7 +159,7 @@ test('HTTP y MySQL permiten al administrador consultar, modificar y dar de baja 
   assert.equal(respuesta.status, 200);
   assert.equal(respuesta.headers.get('cache-control'), 'no-store');
   const alumnos = await respuesta.json();
-  assert.deepEqual(alumnos.find((item) => item.id === alumno.id), { id: alumno.id, nombre: 'Cuenta', apellido: 'Prueba', correo: alumno.correo, activa: true });
+  assert.deepEqual(alumnos.find((item) => item.id === alumno.id), { id: alumno.id, nombre: 'Cuenta', apellido: 'Prueba', correo: alumno.correo, activa: true, entrenador: null });
   assert.ok(!alumnos.some((item) => [administrador.id, entrenador.id].includes(item.id)));
   const entrenadores = await (await llamar('administrador/entrenadores', 'GET', cookieAdministrador)).json();
   assert.deepEqual(entrenadores.find((item) => item.id === entrenador.id), { id: entrenador.id, nombre: 'Cuenta', apellido: 'Prueba', correo: entrenador.correo, activa: true, horario: [] });
@@ -163,15 +168,15 @@ test('HTTP y MySQL permiten al administrador consultar, modificar y dar de baja 
   // Modificación de un entrenador con varios turnos.
   const correoNuevo = `cuentas-test-${randomUUID()}@example.test`;
   correos.push(correoNuevo);
-  respuesta = await llamar(`administrador/entrenadores/${entrenador.id}`, 'PUT', cookieAdministrador, { nombre: ' Laura ', apellido: 'Gómez', correo: correoNuevo.toUpperCase(), horario: ['noche', 'manana'] });
+  respuesta = await llamar(`administrador/entrenadores/${entrenador.id}`, 'PUT', cookieAdministrador, { nombre: ' Laura ', apellido: 'Gómez', correo: correoNuevo.toUpperCase(), dni: '27111222', fechaDeNacimiento: '1980-07-21', horario: ['noche', 'manana'] });
   assert.equal(respuesta.status, 200);
-  assert.deepEqual(await respuesta.json(), { id: entrenador.id, nombre: 'Laura', apellido: 'Gómez', correo: correoNuevo, activa: true, horario: ['manana', 'noche'] });
+  assert.deepEqual(await respuesta.json(), { id: entrenador.id, nombre: 'Laura', apellido: 'Gómez', correo: correoNuevo, activa: true, dni: '27111222', fechaDeNacimiento: '1980-07-21', horario: ['manana', 'noche'] });
   const guardado = await usuarios.findOneByOrFail({ id: entrenador.id });
   assert.deepEqual(guardado.horario, ['manana', 'noche']);
   assert.equal(guardado.hashDeContrasena, hashDeContrasena, 'La contraseña y el rol no cambian.');
   assert.equal(guardado.rol, 'entrenador');
   // Sin horario en la entrada, el horario queda vacío.
-  respuesta = await llamar(`administrador/entrenadores/${entrenador.id}`, 'PUT', cookieAdministrador, { nombre: 'Laura', apellido: 'Gómez', correo: correoNuevo });
+  respuesta = await llamar(`administrador/entrenadores/${entrenador.id}`, 'PUT', cookieAdministrador, { nombre: 'Laura', apellido: 'Gómez', correo: correoNuevo, dni: '27111222', fechaDeNacimiento: '1980-07-21' });
   assert.deepEqual((await respuesta.json()).horario, []);
   assert.equal((await usuarios.findOneByOrFail({ id: entrenador.id })).horario, null);
   // La sesión abierta del entrenador ya muestra el correo nuevo.
@@ -182,7 +187,7 @@ test('HTTP y MySQL permiten al administrador consultar, modificar y dar de baja 
   const antes = await usuarios.findOneByOrFail({ id: alumno.id });
   assert.equal((await modificar(`administrador/alumnos/${alumno.id}`, { ...datosValidos, correo: otroAlumno.correo })).status, 409);
   assert.equal((await modificar(`administrador/alumnos/${alumno.id}`, { ...datosValidos, correo: correoNuevo })).status, 409);
-  for (const cuerpo of [{ ...datosValidos, nombre: ' ' }, { ...datosValidos, correo: 'incorrecto' }, { ...datosValidos, rol: 'administrador' }, { ...datosValidos, contrasena: 'Clave123' }, { ...datosValidos, horario: ['manana'] }]) {
+  for (const cuerpo of [{ ...datosValidos, nombre: ' ' }, { ...datosValidos, correo: 'incorrecto' }, { ...datosValidos, rol: 'administrador' }, { ...datosValidos, contrasena: 'Clave123' }, { ...datosValidos, horario: ['manana'] }, { ...datosValidos, dni: '1234' }, { ...datosValidos, fechaDeNacimiento: '1985-02-30' }]) {
     assert.equal((await modificar(`administrador/alumnos/${alumno.id}`, cuerpo)).status, 400);
   }
   assert.equal((await modificar(`administrador/entrenadores/${entrenador.id}`, { ...datosValidos, horario: ['atardecer'] })).status, 400);
@@ -197,11 +202,16 @@ test('HTTP y MySQL permiten al administrador consultar, modificar y dar de baja 
   // Alta de alumno solo por el administrador.
   const correoDelAlta = `cuentas-test-${randomUUID()}@example.test`;
   correos.push(correoDelAlta);
-  const alumnoNuevo = { nombre: 'Nuevo', apellido: 'Alumno', correo: correoDelAlta, contrasena };
+  const alumnoNuevo = { nombre: 'Nuevo', apellido: 'Alumno', correo: correoDelAlta, dni: '30111222', fechaDeNacimiento: '2000-01-15' };
   assert.equal((await llamar('alumnos', 'POST', null, alumnoNuevo)).status, 401);
   for (const cookie of [cookieAlumno, cookieEntrenador]) assert.equal((await llamar('alumnos', 'POST', cookie, alumnoNuevo)).status, 403);
   assert.equal((await llamar('alumnos', 'POST', cookieAdministrador, alumnoNuevo)).status, 201);
   assert.equal(await usuarios.countBy({ correo: correoDelAlta }), 1);
+  // El alta guarda DNI y fecha, y el listado los devuelve para poder editar la cuenta.
+  const listados = await (await llamar('administrador/alumnos', 'GET', cookieAdministrador)).json();
+  const listado = listados.find((item) => item.correo === correoDelAlta);
+  assert.equal(listado.dni, '30111222');
+  assert.equal(listado.fechaDeNacimiento, '2000-01-15');
 
   // Vinculaciones: alumno con entrenador (aceptada) y otroAlumno con otroEntrenador (pendiente).
   const solicitar = async (cookie, idEntrenador) => {
@@ -213,6 +223,13 @@ test('HTTP y MySQL permiten al administrador consultar, modificar y dar de baja 
   await aceptar(cookieEntrenador, await solicitar(cookieAlumno, entrenador.id));
   const idPendiente = await solicitar(cookieOtroAlumno, otroEntrenador.id);
   assert.equal(await vinculaciones.countBy({ alumnoId: alumno.id }), 1);
+  const listadoConVinculo = await (await llamar('administrador/alumnos', 'GET', cookieAdministrador)).json();
+  assert.deepEqual(listadoConVinculo.find((item) => item.id === alumno.id).entrenador, { id: entrenador.id, nombre: 'Laura', apellido: 'Gómez' });
+  assert.equal(listadoConVinculo.find((item) => item.id === otroAlumno.id).entrenador, null);
+  const metricasIniciales = await (await llamar('administrador/metricas', 'GET', cookieAdministrador)).json();
+  assert.deepEqual(Object.keys(metricasIniciales).sort(), ['alumnosActivos', 'alumnosPorEntrenador', 'vinculacionesActivas']);
+  assert.ok(metricasIniciales.vinculacionesActivas >= 1);
+  assert.deepEqual(metricasIniciales.alumnosPorEntrenador.find((item) => item.entrenador.id === entrenador.id), { entrenador: { id: entrenador.id, nombre: 'Laura', apellido: 'Gómez' }, cantidad: 1 });
 
   // Baja de un alumno vinculado: pierde el acceso y el entrenador deja de verlo.
   assert.ok((await (await llamar('alumnos', 'GET', cookieEntrenador)).json()).some((item) => item.id === alumno.id));
@@ -221,6 +238,8 @@ test('HTTP y MySQL permiten al administrador consultar, modificar y dar de baja 
   assert.ok(dadoDeBaja.fechaBaja instanceof Date, 'La baja es lógica: la cuenta se conserva.');
   assert.equal(dadoDeBaja.nombre, 'Cuenta');
   assert.equal(await vinculaciones.countBy({ alumnoId: alumno.id }), 0);
+  const metricasSinAlumno = await (await llamar('administrador/metricas', 'GET', cookieAdministrador)).json();
+  assert.equal(metricasSinAlumno.alumnosPorEntrenador.find((item) => item.entrenador.id === entrenador.id).cantidad, 0, 'La baja no cuenta como alumno activo.');
   assert.equal((await llamar('sesion', 'GET', cookieAlumno)).status, 401, 'La sesión abierta deja de ser válida.');
   assert.equal((await iniciarSesion(alumno.correo)).estado, 401, 'No puede iniciar sesión.');
   assert.ok(!(await (await llamar('alumnos', 'GET', cookieEntrenador)).json()).some((item) => item.id === alumno.id));

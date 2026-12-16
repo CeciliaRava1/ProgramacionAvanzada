@@ -9,17 +9,46 @@ test('solo se crea una solicitud si el alumno no tiene una pendiente ni entrenad
   assert.throws(() => crearSolicitudDeEntrenador(1, 2, null, { alumnoId: 1, entrenadorId: 3, estado: 'pendiente' }), SolicitudEnConflictoError);
 });
 
-test('solo los participantes pueden responder y una solicitud resuelta no vuelve a cambiar', async () => {
+test('solo el entrenador acepta o rechaza y solo el alumno cancela (RN-24); una solicitud resuelta no vuelve a cambiar', async () => {
   const { responderSolicitudDeEntrenador, SolicitudSinPermisoError, SolicitudEnConflictoError } = await import('../dist/usuarios/dominio/solicitud-de-entrenador.js');
   const pendiente = { id: 1, alumnoId: 2, entrenadorId: 3, estado: 'pendiente' };
-  for (const estado of ['aceptada', 'rechazada', 'cancelada']) {
+  for (const estado of ['aceptada', 'rechazada']) {
     assert.equal(responderSolicitudDeEntrenador(pendiente, 3, estado).estado, estado);
+    assert.throws(() => responderSolicitudDeEntrenador(pendiente, 2, estado), SolicitudSinPermisoError);
     assert.throws(() => responderSolicitudDeEntrenador(pendiente, 9, estado), SolicitudSinPermisoError);
     assert.throws(() => responderSolicitudDeEntrenador({ ...pendiente, estado: 'aceptada' }, 3, estado), SolicitudEnConflictoError);
   }
   assert.equal(responderSolicitudDeEntrenador(pendiente, 2, 'cancelada').estado, 'cancelada');
-  for (const estado of ['aceptada', 'rechazada']) assert.throws(() => responderSolicitudDeEntrenador(pendiente, 2, estado), SolicitudSinPermisoError);
+  assert.throws(() => responderSolicitudDeEntrenador(pendiente, 3, 'cancelada'), SolicitudSinPermisoError);
+  assert.throws(() => responderSolicitudDeEntrenador(pendiente, 9, 'cancelada'), SolicitudSinPermisoError);
+  assert.throws(() => responderSolicitudDeEntrenador({ ...pendiente, estado: 'rechazada' }, 2, 'cancelada'), SolicitudEnConflictoError);
   assert.equal(pendiente.estado, 'pendiente');
+});
+
+test('finalizar la vinculación la elimina solo para quien participa y no revela alumnos ajenos', async () => {
+  const { SolicitudesDeEntrenador } = await import('../dist/usuarios/aplicacion/solicitudes-de-entrenador.js');
+  const { SolicitudNoEncontradaError, VinculacionNoEncontradaError } = await import('../dist/usuarios/dominio/solicitud-de-entrenador.js');
+  let vinculacion = { alumnoId: 1, entrenadorId: 7 };
+  const eliminadas = [];
+  const solicitudes = new SolicitudesDeEntrenador({}, {
+    conAlumno: async (alumnoId, accion) => {
+      if (alumnoId !== 1) throw new SolicitudNoEncontradaError('El alumno no existe.');
+      return accion({
+        buscarVinculacion: async () => vinculacion,
+        eliminarVinculacion: async () => { eliminadas.push(alumnoId); vinculacion = null; },
+      });
+    },
+  });
+  await assert.rejects(solicitudes.finalizarComoEntrenador(7, 99), { message: 'No tenés un alumno vinculado con ese identificador.' });
+  await assert.rejects(solicitudes.finalizarComoEntrenador(8, 1), VinculacionNoEncontradaError);
+  assert.deepEqual(eliminadas, []);
+  await solicitudes.finalizarComoEntrenador(7, 1);
+  assert.deepEqual(eliminadas, [1]);
+  await assert.rejects(solicitudes.finalizarComoEntrenador(7, 1), { message: 'No tenés un alumno vinculado con ese identificador.' });
+  await assert.rejects(solicitudes.finalizarComoAlumno(1), { message: 'No tenés un entrenador asignado.' });
+  vinculacion = { alumnoId: 1, entrenadorId: 7 };
+  await solicitudes.finalizarComoAlumno(1);
+  assert.deepEqual(eliminadas, [1, 1]);
 });
 
 test('el estado y la bandeja entregan solo los datos públicos necesarios', async () => {
@@ -143,7 +172,9 @@ test('HTTP y MySQL protegen solicitudes, participación, concurrencia y persiste
 
   for (const accion of ['cancelar', 'rechazar']) {
     const solicitud = await (await enviar()).json();
-    assert.equal((await responder(solicitud.id, accion, cookieEntrenador)).status, 204);
+    // RN-24: el entrenador no cancela; el alumno cancela y el entrenador rechaza.
+    if (accion === 'cancelar') assert.equal((await responder(solicitud.id, accion, cookieEntrenador)).status, 403);
+    assert.equal((await responder(solicitud.id, accion, accion === 'cancelar' ? cookieAlumno : cookieEntrenador)).status, 204);
     assert.equal((await solicitudes.findOneByOrFail({ id: solicitud.id })).estado, accion === 'cancelar' ? 'cancelada' : 'rechazada');
     assert.deepEqual(await estado(), { estado: 'sin_asignar' });
   }
@@ -163,7 +194,7 @@ test('HTTP y MySQL protegen solicitudes, participación, concurrencia y persiste
   const aceptaciones = await Promise.all([responder(final.id, 'aceptar', cookieOtroEntrenador), responder(final.id, 'aceptar', cookieOtroEntrenador)]);
   assert.deepEqual(aceptaciones.map((respuesta) => respuesta.status).sort(), [204, 409]);
   assert.equal(await vinculaciones.countBy({ alumnoId: otroAlumno.id }), 1);
-  for (const cookie of [cookieOtroAlumno, cookieOtroEntrenador]) assert.equal((await responder(final.id, 'cancelar', cookie)).status, 409);
+  for (const cookie of [cookieOtroAlumno, cookieOtroEntrenador]) assert.equal((await responder(final.id, 'cancelar', cookie)).status, cookie === cookieOtroAlumno ? 409 : 403);
   assert.equal((await enviar(cookieOtroAlumno, entrenador.id)).status, 409);
   const asignado = await (await llamar(raiz + '/actual', 'GET', cookieOtroAlumno)).json();
   assert.equal(asignado.estado, 'asignado');
@@ -176,4 +207,20 @@ test('HTTP y MySQL protegen solicitudes, participación, concurrencia y persiste
   const restaurado = await llamar(raiz + '/actual', 'GET', cookieOtroAlumno);
   assert.equal(restaurado.status, 200);
   assert.deepEqual(await restaurado.json(), asignado);
+
+  // Finalizar: el entrenador solo finaliza a sus alumnos; el alumno finaliza su propia vinculación.
+  assert.equal((await llamar(raiz + '/vinculacion/' + otroAlumno.id + '/finalizar', 'POST', cookieAlumno)).status, 403);
+  assert.equal((await llamar(raiz + '/vinculacion/' + otroAlumno.id + '/finalizar', 'POST', cookieEntrenador)).status, 404);
+  assert.equal((await llamar(raiz + '/vinculacion/' + otroAlumno.id + '/finalizar', 'POST', cookieOtroEntrenador)).status, 204);
+  assert.equal(await vinculaciones.countBy({ alumnoId: otroAlumno.id }), 0);
+  const sinVinculo = await llamar(raiz + '/vinculacion/finalizar', 'POST', cookieOtroAlumno);
+  assert.equal(sinVinculo.status, 404);
+  assert.equal((await sinVinculo.json()).message, 'No tenés un entrenador asignado.');
+  const nueva = await llamar(raiz, 'POST', cookieOtroAlumno, { entrenadorId: otroEntrenador.id });
+  assert.equal(nueva.status, 201);
+  const solicitudNueva = await nueva.json();
+  assert.equal((await llamar(raiz + '/' + solicitudNueva.id + '/aceptar', 'POST', cookieOtroEntrenador)).status, 204);
+  assert.equal((await llamar(raiz + '/vinculacion/finalizar', 'POST', cookieOtroAlumno)).status, 204);
+  assert.equal(await vinculaciones.countBy({ alumnoId: otroAlumno.id }), 0);
+  assert.deepEqual(await (await llamar(raiz + '/actual', 'GET', cookieOtroAlumno)).json(), { estado: 'sin_asignar' });
 });

@@ -3,63 +3,108 @@ const { test } = require('node:test');
 const { randomUUID, scrypt: derivarClave, timingSafeEqual } = require('node:crypto');
 const { promisify } = require('node:util');
 
+// La contraseña inicial de una cuenta nueva es su DNI.
 const datosValidos = {
   nombre: ' Nombre ', apellido: ' Apellido ',
-  correo: ' ALUMNO@example.test ', contrasena: 'Clave123',
+  correo: ' ALUMNO@example.test ', dni: ' 12345678 ', fechaDeNacimiento: '1990-05-17',
 };
 
-test('normaliza el alta y usa el rol del servidor sin devolver credenciales', async () => {
+test('normaliza el alta, guarda el hash del DNI y exige cambiar la contraseña', async () => {
   const { RegistrarUsuario } = await import('../dist/usuarios/aplicacion/registrar-usuario.js');
   const guardados = [];
   const registrar = new RegistrarUsuario({
     buscarPorCorreo: async () => null,
     guardar: async (usuario) => { guardados.push(usuario); return { ...usuario, id: 1 }; },
-  }, async () => 'hash-de-prueba');
+  }, async (contrasena) => `hash-de-${contrasena}`);
 
   for (const rol of ['alumno', 'entrenador']) {
     const resultado = await registrar.ejecutar({ ...datosValidos, rol: 'administrador' }, rol);
+    // La respuesta mantiene su forma: nunca incluye DNI ni fecha de nacimiento.
     assert.deepEqual(resultado, { id: 1, nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', rol });
-    assert.deepEqual(guardados.at(-1), { nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', hashDeContrasena: 'hash-de-prueba', rol, ...(rol === 'entrenador' ? { horario: null } : {}) });
+    assert.deepEqual(guardados.at(-1), {
+      nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', dni: '12345678', fechaDeNacimiento: '1990-05-17',
+      hashDeContrasena: 'hash-de-12345678', rol, debeCambiarContrasena: true, ...(rol === 'entrenador' ? { horario: null } : {}),
+    });
   }
 });
 
-test('rechaza nombres o correos inválidos antes de consultar o guardar', async () => {
+test('rechaza nombres, correos, DNI y fechas inválidos antes de consultar o guardar', async () => {
   const { RegistrarUsuario } = await import('../dist/usuarios/aplicacion/registrar-usuario.js');
   const registrar = new RegistrarUsuario({
     buscarPorCorreo: async () => assert.fail('No debe consultar con datos inválidos.'),
     guardar: async () => assert.fail('No debe guardar datos inválidos.'),
+    reactivar: async () => assert.fail('No debe reactivar con datos inválidos.'),
   }, async () => assert.fail('No debe calcular el hash con datos inválidos.'));
 
-  for (const cambio of [{ nombre: ' ' }, { apellido: 'a'.repeat(101) }, { correo: 'incorrecto' }, { correo: 'a\0@example.test' }]) {
-    await assert.rejects(registrar.ejecutar({ ...datosValidos, ...cambio }, 'alumno'), { name: 'Error', message: 'Revisá los datos ingresados.' });
+  const casos = [
+    [{ nombre: ' ' }, 'nombre'], [{ apellido: 'a'.repeat(101) }, 'apellido'],
+    [{ correo: 'incorrecto' }, 'correo'], [{ correo: 'a\0@example.test' }, 'correo'],
+    [{ dni: '123456' }, 'dni'], [{ dni: '123456789' }, 'dni'], [{ dni: '1234abcd' }, 'dni'], [{ dni: '   ' }, 'dni'],
+    [{ fechaDeNacimiento: '1990-02-30' }, 'fechaDeNacimiento'], [{ fechaDeNacimiento: '1899-12-31' }, 'fechaDeNacimiento'],
+    [{ fechaDeNacimiento: '2999-01-01' }, 'fechaDeNacimiento'], [{ fechaDeNacimiento: '17/05/1990' }, 'fechaDeNacimiento'],
+  ];
+  for (const [cambio, campo] of casos) {
+    await assert.rejects(registrar.ejecutar({ ...datosValidos, ...cambio }, 'alumno'), (error) => {
+      assert.equal(error.message, 'Revisá los datos ingresados.');
+      assert.ok(error.erroresDeCampo[campo], `Debe indicar el campo ${campo}.`);
+      return true;
+    });
   }
 });
 
-test('un correo existente no cambia la cuenta ni calcula otra contraseña', async () => {
+test('valida el DNI y la fecha de nacimiento con la fecha de hoy', async () => {
+  const { normalizarDatosDePersona } = await import('../dist/usuarios/dominio/datos-de-persona.js');
+  const hoy = new Date(2026, 11, 16, 12, 0, 0);
+  for (const fecha of ['1900-01-01', '2026-12-16', '2024-02-29']) {
+    assert.equal(normalizarDatosDePersona({ ...datosValidos, fechaDeNacimiento: fecha }, hoy).fechaDeNacimiento, fecha);
+  }
+  for (const fecha of ['2026-12-17', '1899-12-31', '2023-02-29', '1990-5-17', '']) {
+    assert.throws(() => normalizarDatosDePersona({ ...datosValidos, fechaDeNacimiento: fecha }, hoy), (error) => Boolean(error.erroresDeCampo.fechaDeNacimiento));
+  }
+  for (const dni of ['1234567', '12345678']) assert.equal(normalizarDatosDePersona({ ...datosValidos, dni }, hoy).dni, dni);
+});
+
+test('un correo ocupado por una cuenta activa, o por otro rol dado de baja, no se reutiliza', async () => {
   const { RegistrarUsuario } = await import('../dist/usuarios/aplicacion/registrar-usuario.js');
-  const existente = { id: 1, rol: 'entrenador', hashDeContrasena: 'hash-existente' };
+  const pruebas = [
+    { id: 1, rol: 'entrenador', hashDeContrasena: 'hash-existente' },
+    { id: 1, rol: 'entrenador', hashDeContrasena: 'hash-existente', fechaBaja: new Date() },
+  ];
+  for (const existente of pruebas) {
+    const registrar = new RegistrarUsuario({
+      buscarPorCorreo: async (correo) => { assert.equal(correo, 'alumno@example.test'); return existente; },
+      guardar: async () => assert.fail('No debe modificar la cuenta.'),
+      reactivar: async () => assert.fail('No debe reactivar una cuenta de otro rol.'),
+    }, async () => assert.fail('No debe calcular otro hash.'));
+    await assert.rejects(registrar.ejecutar(datosValidos, 'alumno'), /Ya existe una cuenta/);
+  }
   const registrar = new RegistrarUsuario({
-    buscarPorCorreo: async (correo) => { assert.equal(correo, 'alumno@example.test'); return existente; },
+    buscarPorCorreo: async () => ({ id: 1, rol: 'entrenador', hashDeContrasena: 'hash-existente' }),
     guardar: async () => assert.fail('No debe modificar la cuenta.'),
   }, async () => assert.fail('No debe calcular otro hash.'));
-
   await assert.rejects(registrar.ejecutar(datosValidos, 'entrenador'), /Ya existe una cuenta/);
-  assert.equal(existente.rol, 'entrenador');
-  assert.equal(existente.hashDeContrasena, 'hash-existente');
 });
 
-test('la entrada HTTP exige texto, limita la contraseña y rechaza campos adicionales', async () => {
+test('un correo de una cuenta dada de baja del mismo rol se reactiva con datos y contraseña nuevos', async () => {
+  const { RegistrarUsuario } = await import('../dist/usuarios/aplicacion/registrar-usuario.js');
+  const reactivaciones = [];
+  const registrar = new RegistrarUsuario({
+    buscarPorCorreo: async () => ({ id: 9, rol: 'alumno', hashDeContrasena: 'hash-viejo', fechaBaja: new Date(), nombre: 'Viejo' }),
+    guardar: async () => assert.fail('No debe crear otra cuenta.'),
+    reactivar: async (id, rol, cambios) => { reactivaciones.push([id, rol, cambios]); return { id }; },
+  }, async (contrasena) => `hash-de-${contrasena}`);
+  const resultado = await registrar.ejecutar({ ...datosValidos, horario: ['tarde'] }, 'alumno');
+  assert.deepEqual(resultado, { id: 9, nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', rol: 'alumno' });
+  assert.deepEqual(reactivaciones, [[9, 'alumno', { nombre: 'Nombre', apellido: 'Apellido', correo: 'alumno@example.test', dni: '12345678', fechaDeNacimiento: '1990-05-17', hashDeContrasena: 'hash-de-12345678' }]]);
+});
+
+test('la entrada HTTP exige texto, rechaza la contraseña enviada y campos adicionales', async () => {
   const { parsearRegistroDeUsuario } = await import('../dist/usuarios/presentacion/registrar-usuario.request.js');
   assert.deepEqual(parsearRegistroDeUsuario(datosValidos), datosValidos);
-  for (const entrada of [null, [], 'texto', {}, { ...datosValidos, correo: 123 },
-    { ...datosValidos, contrasena: 'a'.repeat(7) }, { ...datosValidos, contrasena: 'a'.repeat(129) },
-    ...[' Clave123', 'Clave123 ', 'Clave 123', 'Clave\t123', 'Clave\n123', 'Clave 123'].map((contrasena) => ({ ...datosValidos, contrasena })),
+  for (const entrada of [null, [], 'texto', {}, { ...datosValidos, correo: 123 }, { ...datosValidos, dni: 12345678 },
+    { ...datosValidos, fechaDeNacimiento: undefined }, { ...datosValidos, contrasena: 'Clave123' },
     { ...datosValidos, rol: 'administrador' }, { ...datosValidos, hashDeContrasena: 'hash' }]) {
     assert.throws(() => parsearRegistroDeUsuario(entrada), (error) => error.getStatus() === 400);
-  }
-  // Los límites cuentan caracteres Unicode; la entrada válida no se modifica.
-  for (const contrasena of ['Clave123', 'ñ'.repeat(8), 'a'.repeat(128)]) {
-    assert.equal(parsearRegistroDeUsuario({ ...datosValidos, contrasena }).contrasena, contrasena);
   }
 });
 
@@ -90,17 +135,18 @@ test('el horario es opcional y se elige entre mañana, tarde y noche; solo se ac
 
 test('scrypt genera sales diferentes y permite comprobar la contraseña original', { timeout: 15000 }, async () => {
   const { hashearContrasena } = await import('../dist/usuarios/infraestructura/hash-de-contrasena.js');
-  const primero = await hashearContrasena(datosValidos.contrasena);
-  const segundo = await hashearContrasena(datosValidos.contrasena);
+  const contrasena = 'Clave123';
+  const primero = await hashearContrasena(contrasena);
+  const segundo = await hashearContrasena(contrasena);
   assert.notEqual(primero, segundo);
   assert.ok(primero.length <= 255);
   const [algoritmo, costo, tamanoDeBloque, paralelismo, sal, hash] = primero.split('$');
   assert.equal(algoritmo, 'scrypt');
-  const clave = await promisify(derivarClave)(datosValidos.contrasena, sal, 64, {
+  const clave = await promisify(derivarClave)(contrasena, sal, 64, {
     N: Number(costo), r: Number(tamanoDeBloque), p: Number(paralelismo), maxmem: 192 * 1024 * 1024,
   });
   assert.ok(timingSafeEqual(clave, Buffer.from(hash, 'hex')));
-  assert.ok(!primero.includes(datosValidos.contrasena));
+  assert.ok(!primero.includes(contrasena));
 });
 
 test('oculta un fallo de persistencia en la respuesta HTTP', async () => {
@@ -113,12 +159,12 @@ test('oculta un fallo de persistencia en la respuesta HTTP', async () => {
   });
 });
 
-test('HTTP y MySQL conservan cuentas, rechazan duplicados y protegen altas simultáneas', { timeout: 30000 }, async (t) => {
+test('HTTP y MySQL conservan cuentas, rechazan duplicados, protegen altas simultáneas y reactivan cuentas dadas de baja', { timeout: 30000 }, async (t) => {
   const { NestFactory } = await import('@nestjs/core');
   const { DataSource } = await import('typeorm');
   const { AppModule } = await import('../dist/app.module.js');
   const { EsquemaDeUsuario } = await import('../dist/usuarios/infraestructura/repositorio-de-usuarios-typeorm.js');
-  const { hashearContrasena } = await import('../dist/usuarios/infraestructura/hash-de-contrasena.js');
+  const { hashearContrasena, verificarContrasena } = await import('../dist/usuarios/infraestructura/hash-de-contrasena.js');
   const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
   await app.listen(0, '127.0.0.1');
   const dataSource = app.get(DataSource);
@@ -137,12 +183,13 @@ test('HTTP y MySQL conservan cuentas, rechazan duplicados y protegen altas simul
   assert.equal(await dataSource.showMigrations(), false, 'Ejecutar npm run bd:migrar antes de las pruebas.');
   assert.deepEqual(await dataSource.runMigrations({ transaction: 'each' }), []);
   const urlBase = await app.getUrl();
+  const contrasenaDelAdministrador = 'Clave123';
   await dataSource.getRepository(EsquemaDeUsuario).save({
-    nombre: 'Admin', apellido: 'Prueba', correo: correos[4], hashDeContrasena: await hashearContrasena(datosValidos.contrasena), rol: 'administrador',
+    nombre: 'Admin', apellido: 'Prueba', correo: correos[4], hashDeContrasena: await hashearContrasena(contrasenaDelAdministrador), rol: 'administrador',
   });
   const inicio = await fetch(`${urlBase}/usuarios/sesion`, {
     method: 'POST', headers: { Origin: 'http://127.0.0.1:5173', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ correo: correos[4], contrasena: datosValidos.contrasena }),
+    body: JSON.stringify({ correo: correos[4], contrasena: contrasenaDelAdministrador }),
   });
   assert.equal(inicio.status, 200);
   const cookieAdministrador = inicio.headers.getSetCookie().find((cabecera) => /Path=\/;/i.test(cabecera)).split(';')[0];
@@ -162,7 +209,10 @@ test('HTTP y MySQL conservan cuentas, rechazan duplicados y protegen altas simul
   assert.equal(resultado.rol, 'alumno');
   const original = await dataSource.getRepository(EsquemaDeUsuario).findOneByOrFail({ correo: correos[0] });
   assert.ok(original.hashDeContrasena.startsWith('scrypt$'));
-  assert.notEqual(original.hashDeContrasena, datosValidos.contrasena);
+  assert.equal(await verificarContrasena('12345678', original.hashDeContrasena), true, 'La contraseña inicial es el DNI.');
+  assert.equal(original.dni, '12345678');
+  assert.equal(original.fechaDeNacimiento, '1990-05-17');
+  assert.equal(original.debeCambiarContrasena, true);
 
   const duplicada = await enviar({ ...datosValidos, correo: correos[0] });
   assert.equal(duplicada.status, 409);
@@ -171,17 +221,19 @@ test('HTTP y MySQL conservan cuentas, rechazan duplicados y protegen altas simul
   const invalida = await enviar({ ...datosValidos, correo: correos[1], nombre: ' ' });
   assert.equal(invalida.status, 400);
   assert.equal(await dataSource.getRepository(EsquemaDeUsuario).countBy({ correo: correos[1] }), 0);
-  for (const contrasena of ['Clave12', 'Clave 123']) {
-    assert.equal((await enviar({ ...datosValidos, correo: correos[1], contrasena })).status, 400);
+  for (const cambio of [{ dni: '123456' }, { dni: '1234567a' }, { fechaDeNacimiento: '1990-02-30' }, { contrasena: 'Clave123' }]) {
+    assert.equal((await enviar({ ...datosValidos, correo: correos[1], ...cambio })).status, 400);
     assert.equal(await dataSource.getRepository(EsquemaDeUsuario).countBy({ correo: correos[1] }), 0);
   }
   const conPrivilegios = await enviar({ ...datosValidos, correo: correos[1], rol: 'administrador' });
   assert.equal(conPrivilegios.status, 400);
   assert.equal(await dataSource.getRepository(EsquemaDeUsuario).countBy({ correo: correos[1] }), 0);
 
-  const entrenador = await dataSource.getRepository(EsquemaDeUsuario).save({
+  const guardado = await dataSource.getRepository(EsquemaDeUsuario).save({
     nombre: 'Entrenador', apellido: 'Prueba', correo: correos[2], hashDeContrasena: 'hash-solo-de-prueba', rol: 'entrenador',
   });
+  // Se compara con la fila leída de la base: así se incluyen los valores por defecto de las columnas nuevas.
+  const entrenador = await dataSource.getRepository(EsquemaDeUsuario).findOneByOrFail({ id: guardado.id });
   assert.equal((await enviar({ ...datosValidos, correo: correos[2] })).status, 409);
   assert.deepEqual(await dataSource.getRepository(EsquemaDeUsuario).findOneByOrFail({ correo: correos[2] }), entrenador);
 
@@ -190,6 +242,24 @@ test('HTTP y MySQL conservan cuentas, rechazan duplicados y protegen altas simul
   ]);
   assert.deepEqual(simultaneas.map((respuesta) => respuesta.status).sort(), [201, 409]);
   assert.equal(await dataSource.getRepository(EsquemaDeUsuario).countBy({ correo: correos[3] }), 1);
+
+  // Una cuenta de alumno dada de baja se reactiva con el mismo id, su historial y el DNI nuevo.
+  const correoDeBaja = `test-${randomUUID()}@example.test`;
+  correos.push(correoDeBaja);
+  const anterior = await dataSource.getRepository(EsquemaDeUsuario).save({
+    nombre: 'Anterior', apellido: 'Baja', correo: correoDeBaja, hashDeContrasena: 'hash-anterior', rol: 'alumno',
+    dni: '11111111', fechaDeNacimiento: '1980-01-01', fechaBaja: new Date(),
+  });
+  const reactivada = await enviar({ ...datosValidos, correo: correoDeBaja, dni: '22222222' });
+  assert.equal(reactivada.status, 201);
+  assert.deepEqual(await reactivada.json(), { id: anterior.id, nombre: 'Nombre', apellido: 'Apellido', correo: correoDeBaja, rol: 'alumno' });
+  const reactivadaGuardada = await dataSource.getRepository(EsquemaDeUsuario).findOneByOrFail({ id: anterior.id });
+  assert.equal(reactivadaGuardada.fechaBaja, null);
+  assert.equal(reactivadaGuardada.nombre, 'Nombre');
+  assert.equal(reactivadaGuardada.dni, '22222222');
+  assert.equal(reactivadaGuardada.fechaDeNacimiento, '1990-05-17');
+  assert.equal(reactivadaGuardada.debeCambiarContrasena, true);
+  assert.equal(await verificarContrasena('22222222', reactivadaGuardada.hashDeContrasena), true);
 });
 
 test('solo una sesión administradora puede crear entrenadores, sin alterar cuentas existentes', { timeout: 30000 }, async (t) => {
@@ -212,18 +282,20 @@ test('solo una sesión administradora puede crear entrenadores, sin alterar cuen
       }
     } finally { await app.close(); }
   });
-  const hashDeContrasena = await hashearContrasena(datosValidos.contrasena);
+  const contrasena = 'Clave123';
+  const hashDeContrasena = await hashearContrasena(contrasena);
   const cuentas = [];
   for (const [indice, rol] of ['administrador', 'alumno', 'entrenador'].entries()) {
-    cuentas.push(await usuarios.save({ nombre: 'Cuenta', apellido: 'Prueba', correo: correos[indice], hashDeContrasena, rol }));
+    const guardada = await usuarios.save({ nombre: 'Cuenta', apellido: 'Prueba', correo: correos[indice], hashDeContrasena, rol });
+    cuentas.push(await usuarios.findOneByOrFail({ id: guardada.id }));
   }
   const urlBase = await app.getUrl();
   const llamar = (ruta, metodo, cookie, cuerpo, origen = 'http://127.0.0.1:5173') => fetch(urlBase + ruta, {
     method: metodo, headers: { ...(origen ? { Origin: origen } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) },
     ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
   });
-  const iniciarSesion = async (correo) => {
-    const respuesta = await llamar('/usuarios/sesion', 'POST', null, { correo, contrasena: datosValidos.contrasena });
+  const iniciarSesion = async (correo, clave = contrasena) => {
+    const respuesta = await llamar('/usuarios/sesion', 'POST', null, { correo, contrasena: clave });
     assert.equal(respuesta.status, 200);
     return respuesta.headers.getSetCookie().find((cabecera) => /Path=\/;/i.test(cabecera)).split(';')[0];
   };
@@ -246,11 +318,12 @@ test('solo una sesión administradora puede crear entrenadores, sin alterar cuen
   assert.equal(resultado.rol, 'entrenador');
   assert.equal(resultado.correo, correos[3]);
   const entrenador = await usuarios.findOneByOrFail({ correo: correos[3] });
-  assert.equal(await verificarContrasena(datosValidos.contrasena, entrenador.hashDeContrasena), true);
+  assert.equal(await verificarContrasena(datosValidos.dni.trim(), entrenador.hashDeContrasena), true);
+  assert.equal(entrenador.debeCambiarContrasena, true);
   const actual = await llamar('/usuarios/sesion', 'GET', cookies[0]);
   assert.equal((await actual.json()).id, cuentas[0].id);
   // Este es el cuarto inicio de sesión del proceso: sigue dentro del límite de intentos.
-  const cookieEntrenador = await iniciarSesion(correos[3]);
+  const cookieEntrenador = await iniciarSesion(correos[3], datosValidos.dni.trim());
   assert.equal((await enviar(cookieEntrenador, { ...entrada, correo: correos[4] })).status, 403);
 
   for (const cambios of [{ nombre: ' ' }, { contrasena: 'corta' }, { contrasena: 'Clave 123' }, { rol: 'administrador' }]) {

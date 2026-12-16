@@ -15,6 +15,7 @@ export interface Vinculacion {
 export class SolicitudEnConflictoError extends Error {}
 export class SolicitudNoEncontradaError extends Error {}
 export class SolicitudSinPermisoError extends Error {}
+export class VinculacionNoEncontradaError extends Error {}
 
 /** Una solicitud pendiente y una vinculación vigente impiden iniciar otra solicitud. */
 export function crearSolicitudDeEntrenador(
@@ -25,11 +26,11 @@ export function crearSolicitudDeEntrenador(
   return { alumnoId, entrenadorId, estado: 'pendiente' };
 }
 
-/** La autorización depende de la participación, además del rol comprobado por HTTP. */
+/** Solo el alumno cancela su solicitud pendiente (RN-24); el entrenador la acepta o la rechaza. */
 export function responderSolicitudDeEntrenador(
   solicitud: SolicitudDeEntrenador, actorId: number, estado: Exclude<EstadoDeSolicitud, 'pendiente'>,
 ): SolicitudDeEntrenador {
-  const permitido = actorId === solicitud.entrenadorId || (estado === 'cancelada' && actorId === solicitud.alumnoId);
+  const permitido = estado === 'cancelada' ? actorId === solicitud.alumnoId : actorId === solicitud.entrenadorId;
   if (!permitido) throw new SolicitudSinPermisoError('No tenés permiso para responder esta solicitud.');
   if (solicitud.estado !== 'pendiente') throw new SolicitudEnConflictoError('La solicitud ya no está pendiente.');
   return { ...solicitud, estado };

@@ -3,6 +3,7 @@ import type { SolicitudDeEntrenador, Vinculacion } from '../dominio/solicitud-de
 import { SolicitudEnConflictoError, SolicitudNoEncontradaError } from '../dominio/solicitud-de-entrenador.js';
 import {
   RepositorioDeSolicitudes, type AlumnoAsignado, type SolicitudGuardada, type SolicitudRecibida, type TransaccionDeSolicitudes,
+  type VinculacionActiva,
 } from '../dominio/repositorio-de-solicitudes.js';
 import { EsquemaDeUsuario } from './repositorio-de-usuarios-typeorm.js';
 
@@ -54,6 +55,16 @@ export class RepositorioDeSolicitudesTypeOrm extends RepositorioDeSolicitudes {
     return this.dataSource.getRepository(EsquemaDeVinculacion).findOneBy({ alumnoId });
   }
 
+  buscarVinculacionesActivas(): Promise<VinculacionActiva[]> {
+    return this.dataSource.query(`
+      SELECT v.alumno_id AS alumnoId, v.entrenador_id AS entrenadorId, e.nombre AS nombre, e.apellido AS apellido
+      FROM vinculaciones v
+      JOIN usuarios a ON a.id = v.alumno_id
+      JOIN usuarios e ON e.id = v.entrenador_id
+      WHERE a.fecha_baja IS NULL AND e.rol = 'entrenador' AND e.fecha_baja IS NULL
+    `);
+  }
+
   async conAlumno<T>(alumnoId: number, accion: (transaccion: TransaccionDeSolicitudes) => Promise<T>): Promise<T> {
     try {
       return await this.dataSource.transaction(async (manager) => {
@@ -74,6 +85,10 @@ export class RepositorioDeSolicitudesTypeOrm extends RepositorioDeSolicitudes {
             const activo = await manager.query('SELECT id FROM usuarios WHERE id = ? AND fecha_baja IS NULL FOR SHARE', [vinculacion.entrenadorId]);
             if (activo.length === 0) throw new SolicitudEnConflictoError('El entrenador ya no está disponible.');
             await vinculaciones.insert(vinculacion);
+          },
+          // Se ejecuta bajo el mismo bloqueo del alumno que aceptar o solicitar, así no se pisan.
+          eliminarVinculacion: async () => {
+            await vinculaciones.delete({ alumnoId });
           },
         });
       });

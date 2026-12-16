@@ -1,7 +1,8 @@
-import { DataSource, EntitySchema, IsNull, QueryFailedError } from 'typeorm';
+import { DataSource, EntitySchema, IsNull, Not, QueryFailedError } from 'typeorm';
 import type { Turno, Usuario } from '../dominio/usuario.js';
 import {
-  CorreoYaRegistradoError, RepositorioDeUsuarios, type CambiosDeCuenta, type RolGestionado, type UsuarioGuardado,
+  CorreoYaRegistradoError, RepositorioDeUsuarios, type CambiosDeCuenta, type ReactivacionDeCuenta, type RolGestionado,
+  type UsuarioGuardado,
 } from '../dominio/repositorio-de-usuarios.js';
 
 // Los turnos se guardan como lista separada por comas ("manana,noche"); null significa sin turnos.
@@ -23,6 +24,10 @@ export const EsquemaDeUsuario = new EntitySchema<Usuario>({
     rol: { type: 'varchar', length: 16 },
     horario: { type: 'varchar', length: 32, nullable: true, transformer: transformadorDeHorario },
     fechaBaja: { name: 'fecha_baja', type: 'datetime', precision: 3, nullable: true },
+    dni: { type: 'varchar', length: 20, nullable: true },
+    // DATE llega como texto YYYY-MM-DD (ver dateStrings en base-de-datos.module.ts).
+    fechaDeNacimiento: { name: 'fecha_de_nacimiento', type: 'date', nullable: true },
+    debeCambiarContrasena: { name: 'debe_cambiar_contrasena', type: 'boolean', default: false },
   },
   uniques: [{ name: 'UQ_usuarios_correo', columns: ['correo'] }],
   checks: [{ name: 'CHK_usuarios_rol', expression: "rol IN ('alumno', 'entrenador', 'administrador')" }],
@@ -80,6 +85,25 @@ export class RepositorioDeUsuariosTypeOrm extends RepositorioDeUsuarios {
       throw traducirCorreoDuplicado(error);
     }
     return usuarios.findOneBy({ id }) as Promise<UsuarioGuardado | null>;
+  }
+
+  async reactivar(id: number, rol: RolGestionado, cambios: ReactivacionDeCuenta): Promise<UsuarioGuardado | null> {
+    const usuarios = this.dataSource.getRepository(EsquemaDeUsuario);
+    try {
+      // Solo una cuenta dada de baja del mismo rol: la fecha de baja se limpia y el historial se conserva.
+      const resultado = await usuarios.update(
+        { id, rol, fechaBaja: Not(IsNull()) },
+        { ...cambios, fechaBaja: null, debeCambiarContrasena: true },
+      );
+      if (!resultado.affected) return null;
+    } catch (error: unknown) {
+      throw traducirCorreoDuplicado(error);
+    }
+    return usuarios.findOneBy({ id }) as Promise<UsuarioGuardado | null>;
+  }
+
+  async cambiarContrasena(id: number, hashDeContrasena: string): Promise<void> {
+    await this.dataSource.getRepository(EsquemaDeUsuario).update({ id }, { hashDeContrasena, debeCambiarContrasena: false });
   }
 
   async darDeBaja(id: number, rol: RolGestionado): Promise<boolean> {
