@@ -32,8 +32,8 @@ IDs retirados en la v9 (no se reutilizan): US-11, US-12, US-13 y US-14 (el catá
 - **RN-07** Un alumno tiene como máximo un plan vigente, creado y asignado por su entrenador. Un plan es vigente si no fue eliminado ni venció. Un plan vencido o eliminado no impide crear uno nuevo y se conserva como histórico.
 - **RN-08** La fecha de inicio del plan la define el alumno. Debe ser la fecha actual o una futura, y puede cambiarla mientras no haya registrado ningún entrenamiento. No se pueden registrar entrenamientos antes de esa fecha. El plan vence 2 meses después de esa fecha.
 - **RN-09** El alumno decide la cantidad de días de su rutina semanal, entre 2 y 6. No hay programas.
-- **RN-10** Cada ejercicio de la rutina prescribe series (1 a 5), repeticiones (4 a 20) o duración (5 a 60 segundos), RIR (0 a 8) y descanso entre series (30 segundos a 5 minutos). El entrenador elige, para cada ejercicio de la rutina, si se mide por repeticiones o por duración: el catálogo no lo indica. El descanso lo define el plan y no lo carga el alumno. Los ejercicios salen del catálogo, que lo carga el sistema (con nombre, parte del cuerpo, equipamiento, músculo objetivo y una breve descripción) y es de solo lectura: ningún usuario lo modifica desde la aplicación.
-- **RN-11** Un entrenamiento registra, por serie, repeticiones o duración, peso (0 a 300 kg) y RIR realizados, para un día de la rutina del plan vigente. Los rangos de series, repeticiones y RIR valen tanto para lo prescrito como para lo realizado. No hay cronómetro.
+- **RN-10** Cada ejercicio de la rutina prescribe series (1 a 5), repeticiones (0 a 20) o duración (5 a 60 segundos), descanso entre series (30 segundos a 5 minutos) y, de forma opcional, RIR (0 a 8). El entrenador elige, para cada ejercicio de la rutina, si se mide por repeticiones o por duración: el catálogo no lo indica. El descanso lo define el plan y no lo carga el alumno. Los ejercicios salen del catálogo, que lo carga el sistema (con nombre, parte del cuerpo, equipamiento, músculo objetivo y una breve descripción) y es de solo lectura: ningún usuario lo modifica desde la aplicación.
+- **RN-11** Un entrenamiento registra, por serie, repeticiones o duración, peso (0 a 300 kg) y RIR realizados, para un día de la rutina del plan vigente. Los rangos de series, repeticiones y RIR valen tanto para lo prescrito como para lo realizado. El RIR es opcional en los dos casos: una serie sin RIR no cuenta en el RIR promedio. Una serie con 0 repeticiones cuenta en las series totales y en el cumplimiento, pero no en el peso máximo, la 1RM ni los récords, porque el peso no se levantó. No hay cronómetro.
 - **RN-12** El alumno puede registrar, modificar y consultar sus entrenamientos, sin plazo para modificar, pero no eliminarlos. Puede registrar más de un entrenamiento del mismo día de la rutina.
 - **RN-13** Un día de entrenamiento se cuenta cuando el alumno asiste, es decir, cuando registra un entrenamiento. Si registra más de un entrenamiento el mismo día calendario, cuenta como un solo día de asistencia.
 - **RN-14** Eliminar un plan es una baja lógica. Se conservan los entrenamientos y lo necesario para las métricas.
@@ -42,7 +42,7 @@ IDs retirados en la v9 (no se reutilizan): US-11, US-12, US-13 y US-14 (el catá
 - **RN-17** Un usuario dado de baja no puede iniciar sesión. Si se da de alta con un correo que ya perteneció a una cuenta dada de baja, se reactiva esa misma cuenta con su historial.
 - **RN-18** El alumno conserva el acceso a su historial y a sus planes anteriores, incluso los de entrenadores anteriores.
 - **RN-19** La contraseña inicial de un alumno o entrenador es su DNI y debe cambiarla antes de usar el sistema. Después puede cambiarla cuando quiera y recuperarla por correo si la olvida, con un enlace que vale 1 hora y se usa una sola vez. La contraseña nueva debe tener al menos 8 caracteres.
-- **RN-20** Los ejercicios por tiempo se prescriben y registran con duración y RIR, sin peso. Cuentan en series totales, RIR promedio y cumplimiento (duración realizada / prescrita), y no en peso máximo, 1RM, repeticiones totales ni récords personales.
+- **RN-20** Los ejercicios por tiempo se prescriben y registran con duración y RIR opcional, sin peso. Cuentan en series totales, RIR promedio y cumplimiento (duración realizada / prescrita), y no en peso máximo, 1RM, repeticiones totales ni récords personales.
 
 - **RN-21** El horario de un entrenador se elige entre mañana, tarde y noche, uno o varios turnos, y es opcional. Un entrenador sin turnos elegidos se muestra sin horario.
 - **RN-22** La baja de una cuenta de alumno o entrenador es lógica: la cuenta no puede iniciar sesión ni operar, y se conservan todos sus datos.
@@ -702,12 +702,13 @@ Esquema del escenario: Límites de la prescripción
 
   Ejemplos:
     | series | reps | rir | resultado                         |
-    | 1      | 4    | 0   | ejercicio agregado                |
+    | 1      | 0    | 0   | ejercicio agregado                |
     | 5      | 20   | 8   | ejercicio agregado                |
+    | 3      | 10   | —   | ejercicio agregado (sin RIR)      |
     | 0      | 10   | 2   | rechazado: series entre 1 y 5     |
     | 6      | 10   | 2   | rechazado: series entre 1 y 5     |
-    | 3      | 3    | 2   | rechazado: reps entre 4 y 20      |
-    | 3      | 21   | 2   | rechazado: reps entre 4 y 20      |
+    | 3      | -1   | 2   | rechazado: reps entre 0 y 20      |
+    | 3      | 21   | 2   | rechazado: reps entre 0 y 20      |
     | 3      | 10   | 9   | rechazado: RIR entre 0 y 8        |
 
 Esquema del escenario: Límites de la duración de un ejercicio por tiempo
@@ -813,10 +814,11 @@ Esquema del escenario: Límites de los valores realizados
 
   Ejemplos:
     | reps | peso | rir | resultado                     |
-    | 4    | 0    | 0   | serie registrada              |
+    | 0    | 0    | 0   | serie registrada              |
     | 20   | 300  | 8   | serie registrada              |
-    | 3    | 50   | 2   | rechazada: reps entre 4 y 20  |
-    | 21   | 50   | 2   | rechazada: reps entre 4 y 20  |
+    | 10   | 50   | —   | serie registrada (sin RIR)    |
+    | -1   | 50   | 2   | rechazada: reps entre 0 y 20  |
+    | 21   | 50   | 2   | rechazada: reps entre 0 y 20  |
     | 10   | -1   | 2   | rechazada: peso entre 0 y 300 |
     | 10   | 301  | 2   | rechazada: peso entre 0 y 300 |
     | 10   | 50   | 9   | rechazada: RIR entre 0 y 8    |
@@ -1002,7 +1004,7 @@ Nota de diseño: la generación de alertas puede implementarse con el patrón St
 | 3 | Evolución del peso por ejercicio | Peso máximo por fecha | Alumno, entrenador |
 | 4 | Repeticiones totales | Σ repeticiones realizadas | Alumno, entrenador |
 | 5 | Series totales | Cantidad de series realizadas | Alumno, entrenador |
-| 6 | RIR promedio | Promedio por ejercicio y por entrenamiento | Alumno, entrenador |
+| 6 | RIR promedio | Promedio por ejercicio y por entrenamiento, solo de las series con RIR cargado | Alumno, entrenador |
 | 7 | Cumplimiento del plan | Series y reps realizadas / prescritas × 100 | Alumno, entrenador |
 | 8 | Asistencia semanal | Días con al menos un entrenamiento por semana vs. días de la rutina | Alumno, entrenador |
 | 9 | Récords personales (PRs) | Nuevo máximo de peso o de 1RM estimada | Alumno, entrenador |
