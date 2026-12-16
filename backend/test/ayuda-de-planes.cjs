@@ -24,10 +24,18 @@ async function prepararEntorno(t) {
 
   t.after(async () => {
     try {
-      for (const limpiar of entorno.limpiezas) await limpiar();
       const ids = entorno.cuentas.map((cuenta) => cuenta.id);
+      const marcas = ids.map(() => '?').join(',');
+      // Los entrenamientos apuntan a planes y al catálogo: se borran antes que los ejercicios de prueba y los planes.
       if (ids.length) {
-        const marcas = ids.map(() => '?').join(',');
+        await entorno.db.query(`DELETE s FROM series_de_entrenamiento s JOIN ejercicios_de_entrenamiento ee ON ee.id = s.ejercicio_de_entrenamiento_id JOIN entrenamientos e ON e.id = ee.entrenamiento_id WHERE e.alumno_id IN (${marcas})`, ids);
+        await entorno.db.query(`DELETE ee FROM ejercicios_de_entrenamiento ee JOIN entrenamientos e ON e.id = ee.entrenamiento_id WHERE e.alumno_id IN (${marcas})`, ids);
+        await entorno.db.query(`DELETE FROM entrenamientos WHERE alumno_id IN (${marcas})`, ids);
+      }
+      for (const limpiar of entorno.limpiezas) await limpiar();
+      if (ids.length) {
+        // Los avisos apuntan a planes y a usuarios: se borran antes que ellos.
+        await entorno.db.query(`DELETE FROM alertas_de_vencimiento WHERE alumno_id IN (${marcas}) OR usuario_id IN (${marcas})`, [...ids, ...ids]);
         await entorno.db.query(`DELETE e FROM ejercicios_de_rutina e JOIN rutinas r ON r.id = e.rutina_id JOIN planes_de_entrenamiento p ON p.id = r.plan_id WHERE p.alumno_id IN (${marcas})`, ids);
         await entorno.db.query(`DELETE r FROM rutinas r JOIN planes_de_entrenamiento p ON p.id = r.plan_id WHERE p.alumno_id IN (${marcas})`, ids);
         await entorno.db.query(`DELETE FROM planes_de_entrenamiento WHERE alumno_id IN (${marcas})`, ids);

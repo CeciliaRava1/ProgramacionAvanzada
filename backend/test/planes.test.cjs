@@ -2,55 +2,108 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { prepararEntorno } = require('./ayuda-de-planes.cjs');
 
-test('el plan normaliza nombre y objetivo y valida sus límites sin categorías cerradas', async () => {
+test('el plan normaliza nombre y objetivo, valida sus límites y nace sin fecha ni días por semana', async () => {
   const { crearPlanDeEntrenamiento, DatosDePlanInvalidosError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');
-  assert.deepEqual(crearPlanDeEntrenamiento(1, ' PLAN DE FUERZA ', ' Salud\ny bienestar '), { alumnoId: 1, nombre: 'PLAN DE FUERZA', objetivo: 'Salud\ny bienestar' });
+  assert.deepEqual(crearPlanDeEntrenamiento(2, 1, { nombre: ' PLAN DE FUERZA ', objetivo: ' Salud\ny bienestar ' }), {
+    alumnoId: 2, entrenadorId: 1, nombre: 'PLAN DE FUERZA', objetivo: 'Salud\ny bienestar', fechaDeInicio: null, diasPorSemana: null,
+  });
   for (const [nombre, objetivo, campo] of [[' ', 'Salud', 'nombre'], ['x'.repeat(201), 'Salud', 'nombre'], ['Plan', '', 'objetivo'], ['Plan', 'x'.repeat(5001), 'objetivo']]) {
-    assert.throws(() => crearPlanDeEntrenamiento(1, nombre, objetivo), (error) => error instanceof DatosDePlanInvalidosError && Boolean(error.erroresDeCampo[campo]));
+    assert.throws(() => crearPlanDeEntrenamiento(1, 1, { nombre, objetivo }), (error) => error instanceof DatosDePlanInvalidosError && Boolean(error.erroresDeCampo[campo]));
   }
-  assert.equal([...crearPlanDeEntrenamiento(1, '\u{10400}'.repeat(200), 'x'.repeat(5000)).nombre].length, 200);
+  assert.equal([...crearPlanDeEntrenamiento(1, 1, { nombre: '\u{10400}'.repeat(200), objetivo: 'x'.repeat(5000) }).nombre].length, 200);
 });
 
-test('los casos de uso autorizan antes de consultar o guardar y devuelven solo datos del plan', async () => {
+test('la fecha de inicio es un día real de hoy en adelante y los días por semana van de 2 a 6', async () => {
+  const { crearFechaDeInicio, crearDiasPorSemana, DatosDePlanInvalidosError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');
+  assert.equal(crearFechaDeInicio('2026-12-16', '2026-12-16'), '2026-12-16');
+  assert.equal(crearFechaDeInicio('2027-01-10', '2026-12-16'), '2027-01-10');
+  for (const valor of ['2026-12-15', '2026-02-30', '16/12/2026', 20261216, null, undefined]) {
+    assert.throws(() => crearFechaDeInicio(valor, '2026-12-16'), (error) => error instanceof DatosDePlanInvalidosError && error.erroresDeCampo.fechaDeInicio === 'Elegí hoy o una fecha futura.');
+  }
+  for (const valor of [2, 3, 4, 5, 6]) assert.equal(crearDiasPorSemana(valor), valor);
+  for (const valor of [1, 7, 2.5, '3', null, undefined]) {
+    assert.throws(() => crearDiasPorSemana(valor), (error) => error instanceof DatosDePlanInvalidosError && error.erroresDeCampo.diasPorSemana === 'Elegí entre 2 y 6 días por semana.');
+  }
+});
+
+test('los casos de uso autorizan antes de guardar, solo bloquean con plan vigente y no devuelven planes ajenos', async () => {
   const { GestionarPlanes, AccesoAPlanDenegadoError } = await import('../dist/planes/aplicacion/gestionar-planes.js');
   const { PlanYaExisteError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');
-  let vinculacion = { alumnoId: 2, entrenadorId: 1 }, lecturas = 0, escrituras = 0;
-  const guardado = { id: 3, alumnoId: 2, nombre: 'Plan', objetivo: 'Salud' };
-  const servicio = new GestionarPlanes({
-    guardar: async (entrada) => { escrituras++; assert.deepEqual(entrada, { alumnoId: 2, nombre: 'Plan', objetivo: 'Salud' }); return { ...guardado, privado: 'no devolver' }; },
-    buscarPorAlumno: async (id) => { lecturas++; assert.equal(id, 2); return escrituras ? [{ ...guardado, privado: 'no devolver' }] : []; },
-  }, { buscarVinculacion: async (id) => { assert.equal(id, 2); return vinculacion; } });
-  assert.deepEqual(await servicio.crear(1, 2, { nombre: ' Plan ', objetivo: ' Salud ' }), guardado);
-  assert.deepEqual(await servicio.listar(1, 2), [guardado]);
-  await assert.rejects(servicio.crear(1, 2, { nombre: 'Otro', objetivo: 'Otro' }), PlanYaExisteError);
+  let vinculacion = { alumnoId: 2, entrenadorId: 1 }, planes = [], escrituras = 0;
+  const repositorio = {
+    buscarPorAlumno: async (id) => { assert.equal(id, 2); return planes; },
+    conAlumno: async (id, accion) => {
+      assert.equal(id, 2);
+      return accion({
+        buscarVinculacion: async () => vinculacion,
+        buscarPlanes: async () => planes,
+        guardar: async (entrada) => {
+          escrituras++;
+          const guardado = { ...entrada, id: 10 + escrituras };
+          planes = [...planes, { ...guardado, eliminado: false }];
+          return guardado;
+        },
+      });
+    },
+  };
+  const servicio = new GestionarPlanes(repositorio, { buscarVinculacion: async (id) => { assert.equal(id, 2); return vinculacion; } });
+  assert.deepEqual(await servicio.crear(1, 2, { nombre: ' Plan ', objetivo: ' Salud ' }), {
+    id: 11, alumnoId: 2, entrenadorId: 1, nombre: 'Plan', objetivo: 'Salud', fechaDeInicio: null, vencimiento: null, diasPorSemana: null,
+  });
+  await assert.rejects(servicio.crear(1, 2, { nombre: 'Otro', objetivo: 'Otro' }), (error) => error instanceof PlanYaExisteError && error.message === 'El alumno ya tiene un plan vigente.');
+  assert.equal(escrituras, 1);
+
+  planes = [{ id: 11, alumnoId: 2, entrenadorId: 1, nombre: 'Plan', objetivo: 'Salud', fechaDeInicio: null, diasPorSemana: null, eliminado: true }];
+  await servicio.crear(1, 2, { nombre: 'Renovado', objetivo: 'Salud' });
+  planes = [{ id: 13, alumnoId: 2, entrenadorId: 1, nombre: 'Vencido', objetivo: 'Salud', fechaDeInicio: '2020-01-01', diasPorSemana: null, eliminado: false }];
+  await servicio.crear(1, 2, { nombre: 'Nuevo', objetivo: 'Salud' });
+  assert.equal(escrituras, 3);
+
+  planes = [
+    { id: 14, alumnoId: 2, entrenadorId: 1, nombre: 'Propio', objetivo: 'Salud', fechaDeInicio: null, diasPorSemana: null, eliminado: false },
+    { id: 13, alumnoId: 2, entrenadorId: 9, nombre: 'Anterior', objetivo: 'Salud', fechaDeInicio: null, diasPorSemana: null, eliminado: false },
+    { id: 12, alumnoId: 2, entrenadorId: 1, nombre: 'Eliminado', objetivo: 'Salud', fechaDeInicio: null, diasPorSemana: null, eliminado: true },
+  ];
+  assert.deepEqual((await servicio.listar(1, 2)).map((plan) => plan.id), [14]);
   for (vinculacion of [null, { alumnoId: 2, entrenadorId: 9 }]) {
     await assert.rejects(servicio.listar(1, 2), AccesoAPlanDenegadoError);
     await assert.rejects(servicio.crear(1, 2, { nombre: 'Plan', objetivo: 'Salud' }), AccesoAPlanDenegadoError);
   }
-  assert.equal(lecturas, 3); assert.equal(escrituras, 1);
+  assert.equal(escrituras, 3);
 });
 
-test('editar y eliminar autorizan primero, conservan el identificador y distinguen planes no disponibles', async () => {
+test('editar y eliminar comprueban el dueño del plan antes de escribir y distinguen planes no disponibles', async () => {
   const { GestionarPlanes, AccesoAPlanDenegadoError } = await import('../dist/planes/aplicacion/gestionar-planes.js');
   const { PlanNoEncontradoError, DatosDePlanInvalidosError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');
-  let entrenadorId = 1, disponible = true;
+  let entrenadorId = 1, disponible = true, propietario = 1, eliminado = false;
   const llamadas = [];
-  const servicio = new GestionarPlanes({
-    modificar: async (...argumentos) => { llamadas.push(['modificar', ...argumentos]); return disponible ? { id: 3, alumnoId: 2, ...argumentos[2], fechaBaja: null } : null; },
+  const repositorio = {
+    buscarPorAlumno: async () => [{ id: 3, alumnoId: 2, entrenadorId: propietario, nombre: 'Plan', objetivo: 'Salud', fechaDeInicio: null, diasPorSemana: null, eliminado }],
+    modificar: async (...argumentos) => { llamadas.push(['modificar', ...argumentos]); return disponible; },
     eliminar: async (...argumentos) => { llamadas.push(['eliminar', ...argumentos]); return disponible; },
-  }, { buscarVinculacion: async () => ({ alumnoId: 2, entrenadorId }) });
-  assert.deepEqual(await servicio.modificar(1, 2, 3, { nombre: ' Plan editado ', objetivo: ' Salud ' }), { id: 3, alumnoId: 2, nombre: 'Plan editado', objetivo: 'Salud' });
+  };
+  const servicio = new GestionarPlanes(repositorio, { buscarVinculacion: async () => ({ alumnoId: 2, entrenadorId }) });
+  assert.deepEqual(await servicio.modificar(1, 2, 3, { nombre: ' Plan editado ', objetivo: ' Salud ' }), {
+    id: 3, alumnoId: 2, entrenadorId: 1, nombre: 'Plan editado', objetivo: 'Salud', fechaDeInicio: null, vencimiento: null, diasPorSemana: null,
+  });
   await servicio.eliminar(1, 2, 3);
   assert.deepEqual(llamadas, [['modificar', 3, 2, { nombre: 'Plan editado', objetivo: 'Salud' }], ['eliminar', 3, 2]]);
+
   entrenadorId = 9;
   await assert.rejects(servicio.modificar(1, 2, 3, { nombre: 'Plan', objetivo: 'Salud' }), AccesoAPlanDenegadoError);
   await assert.rejects(servicio.eliminar(1, 2, 3), AccesoAPlanDenegadoError);
+  entrenadorId = 1; propietario = 9;
+  await assert.rejects(servicio.modificar(1, 2, 3, { nombre: 'Plan', objetivo: 'Salud' }), AccesoAPlanDenegadoError);
+  await assert.rejects(servicio.eliminar(1, 2, 3), AccesoAPlanDenegadoError);
   assert.equal(llamadas.length, 2);
-  entrenadorId = 1;
+
+  propietario = 1;
   await assert.rejects(servicio.modificar(1, 2, 3, { nombre: ' ', objetivo: 'Salud' }), DatosDePlanInvalidosError);
   assert.equal(llamadas.length, 2);
   disponible = false;
   await assert.rejects(servicio.modificar(1, 2, 3, { nombre: 'Plan', objetivo: 'Salud' }), PlanNoEncontradoError);
+  await assert.rejects(servicio.eliminar(1, 2, 3), PlanNoEncontradoError);
+  disponible = true; eliminado = true;
   await assert.rejects(servicio.eliminar(1, 2, 3), PlanNoEncontradoError);
 });
 
@@ -82,7 +135,7 @@ test('el controlador valida formato, ignora identidades externas y no expone err
   }
 });
 
-test('HTTP y MySQL crean, editan y eliminan planes, restringen el acceso y permiten reemplazar sin reactivar', { timeout: 40000 }, async (t) => {
+test('HTTP y MySQL crean, editan y eliminan planes, restringen el acceso y permiten renovar tras vencer o eliminar', { timeout: 40000 }, async (t) => {
   const entorno = await prepararEntorno(t);
   const { EsquemaDePlan } = await import('../dist/planes/infraestructura/repositorio-de-planes-typeorm.js');
   const planes = entorno.db.getRepository(EsquemaDePlan);
@@ -101,7 +154,7 @@ test('HTTP y MySQL crean, editan y eliminan planes, restringen el acceso y permi
   }
   assert.equal((await llamar(ruta, 'POST', cookieEntrenador, entrada, 'http://otro.example')).status, 403);
   assert.equal((await llamar('alumnos/4294967295/planes', 'GET', cookieEntrenador)).status, 403);
-  for (const cuerpo of [{ ...entrada, alumnoId: otroAlumno.id }, { ...entrada, rutinas: [] }, { nombre: ' ', objetivo: 'Salud' }, { nombre: 'x'.repeat(201), objetivo: 'Salud' }, { nombre: 'Plan', objetivo: 'x'.repeat(5001) }]) {
+  for (const cuerpo of [{ ...entrada, alumnoId: otroAlumno.id }, { ...entrada, rutinas: [] }, { ...entrada, entrenadorId: otroEntrenador.id }, { nombre: ' ', objetivo: 'Salud' }, { nombre: 'x'.repeat(201), objetivo: 'Salud' }, { nombre: 'Plan', objetivo: 'x'.repeat(5001) }]) {
     assert.equal((await llamar(ruta, 'POST', cookieEntrenador, cuerpo)).status, 400);
   }
   assert.equal(await planes.countBy({ alumnoId: alumno.id }), 0);
@@ -110,7 +163,8 @@ test('HTTP y MySQL crean, editan y eliminan planes, restringen el acceso y permi
   respuesta = await llamar(ruta, 'POST', cookieEntrenador, entrada);
   assert.equal(respuesta.status, 201);
   const guardado = await respuesta.json();
-  assert.deepEqual(guardado, { id: guardado.id, alumnoId: alumno.id, nombre: 'PLAN DE FUERZA', objetivo: 'Salud y bienestar' });
+  const vistaInicial = { id: guardado.id, alumnoId: alumno.id, entrenadorId: entrenador.id, nombre: 'PLAN DE FUERZA', objetivo: 'Salud y bienestar', fechaDeInicio: null, vencimiento: null, diasPorSemana: null };
+  assert.deepEqual(guardado, vistaInicial);
   assert.equal((await llamar(ruta, 'POST', cookieEntrenador, { nombre: 'No reemplazar', objetivo: 'Otro objetivo' })).status, 409);
 
   const destino = `${ruta}/${guardado.id}`;
@@ -122,7 +176,7 @@ test('HTTP y MySQL crean, editan y eliminan planes, restringen el acceso y permi
   }
   assert.equal((await llamar(destino, 'PUT', cookieEntrenador, { nombre: ' ', objetivo: 'Salud' })).status, 400);
   assert.equal((await llamar(destino, 'PUT', cookieEntrenador, { nombre: 'Plan', objetivo: 'Salud', alumnoId: otroAlumno.id })).status, 400);
-  const editado = { ...guardado, nombre: 'Plan editado', objetivo: 'Objetivo editado' };
+  const editado = { ...vistaInicial, nombre: 'Plan editado', objetivo: 'Objetivo editado' };
   respuesta = await llamar(destino, 'PUT', cookieEntrenador, { nombre: ' Plan editado ', objetivo: ' Objetivo editado ' });
   assert.equal(respuesta.status, 200); assert.deepEqual(await respuesta.json(), editado);
   assert.deepEqual(await (await llamar(ruta, 'GET', cookieEntrenador)).json(), [editado]);
@@ -138,11 +192,17 @@ test('HTTP y MySQL crean, editan y eliminan planes, restringen el acceso y permi
   assert.equal((await llamar(destino, 'PUT', cookieEntrenador, { nombre: 'No reactivar', objetivo: 'No reactivar' })).status, 404);
   assert.equal((await llamar(destino, 'DELETE', cookieEntrenador)).status, 404);
   assert.deepEqual(await (await llamar(ruta, 'GET', cookieEntrenador)).json(), [reemplazo]);
-  await assert.rejects(entorno.db.query('INSERT INTO planes_de_entrenamiento (alumno_id, nombre, objetivo) VALUES (?, ?, ?)', [alumno.id, 'Duplicado', 'No guardar']),
-    (error) => error.code === 'ER_DUP_ENTRY');
+
+  // Un plan vencido no bloquea la renovación; el vencido queda como histórico.
+  await planes.update({ id: reemplazo.id }, { fechaDeInicio: '2020-01-01' });
+  respuesta = await llamar(ruta, 'POST', cookieEntrenador, { nombre: 'Renovacion', objetivo: 'Fuerza' });
+  assert.equal(respuesta.status, 201);
+  const renovado = await respuesta.json();
+  assert.notEqual(renovado.id, reemplazo.id);
+  assert.deepEqual((await (await llamar(ruta, 'GET', cookieEntrenador)).json()).map((plan) => plan.id).sort(), [reemplazo.id, renovado.id].sort());
 
   await entorno.vinculaciones.delete({ alumnoId: alumno.id });
   assert.equal((await llamar(ruta, 'GET', cookieEntrenador)).status, 403);
   assert.equal((await llamar(ruta, 'POST', cookieEntrenador, entrada)).status, 403);
-  assert.equal(await planes.countBy({ alumnoId: alumno.id }), 1);
+  assert.equal(await planes.countBy({ alumnoId: alumno.id }), 2);
 });

@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Inject, InternalServerErrorException, NotFoundException,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, InternalServerErrorException, NotFoundException,
   Param, Post, Put, Req, UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -10,7 +10,7 @@ import { GestionarEjerciciosDeRutina } from '../aplicacion/gestionar-ejercicios-
 import { PlanNoEncontradoError } from '../dominio/plan-de-entrenamiento.js';
 import { RutinaNoEncontradaError } from '../dominio/rutina.js';
 import { EjercicioNoEncontradoError } from '../dominio/ejercicio.js';
-import { DatosDeEjercicioDeRutinaInvalidosError, type DatosDeEjercicioDeRutina } from '../dominio/ejercicio-de-rutina.js';
+import { DatosDeEjercicioDeRutinaInvalidosError, type DatosDeEjercicioDeRutina, type TipoDeMedicion } from '../dominio/ejercicio-de-rutina.js';
 
 function leerDatos(cuerpo: unknown, creando: boolean): DatosDeEjercicioDeRutina & { ejercicioId?: number } {
   if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo)) {
@@ -18,21 +18,27 @@ function leerDatos(cuerpo: unknown, creando: boolean): DatosDeEjercicioDeRutina 
   }
 
   const entrada = cuerpo as Record<string, unknown>;
-  const obligatorios = ['cantidadDeSeries', 'repeticionesRecomendadas'];
-  const opcionales = ['pesoRecomendadoKg', 'descansoEnSegundos', 'rirRecomendado'];
+  // Los rangos se validan en el dominio; aquí solo se comprueba la forma de cada campo.
+  const numericos = ['repeticionesRecomendadas', 'duracionRecomendadaEnSegundos', 'pesoRecomendadoKg', 'descansoEnSegundos', 'rirRecomendado'];
+  const permitidos = ['dia', 'cantidadDeSeries', 'tipoDeMedicion', ...numericos];
 
-  if (Object.keys(entrada).some((clave) => !obligatorios.includes(clave) && !opcionales.includes(clave) && !(creando && clave === 'ejercicioId')) ||
-    obligatorios.some((clave) => typeof entrada[clave] !== 'number') ||
-    opcionales.some((clave) => entrada[clave] !== undefined && entrada[clave] !== null && typeof entrada[clave] !== 'number')) {
+  if (Object.keys(entrada).some((clave) => !permitidos.includes(clave) && !(creando && clave === 'ejercicioId')) ||
+    typeof entrada.cantidadDeSeries !== 'number' ||
+    (entrada.tipoDeMedicion !== undefined && typeof entrada.tipoDeMedicion !== 'string') ||
+    numericos.some((clave) => entrada[clave] !== undefined && entrada[clave] !== null && typeof entrada[clave] !== 'number')) {
     throw new BadRequestException('Los datos del ejercicio no son válidos.');
   }
 
   return {
+    // El día se valida en el dominio contra los días de la rutina, para responder con erroresDeCampo.dia.
+    dia: entrada.dia as number,
     cantidadDeSeries: entrada.cantidadDeSeries as number,
-    repeticionesRecomendadas: entrada.repeticionesRecomendadas as number,
+    tipoDeMedicion: (entrada.tipoDeMedicion ?? null) as TipoDeMedicion,
+    repeticionesRecomendadas: (entrada.repeticionesRecomendadas ?? null) as number | null,
+    duracionRecomendadaEnSegundos: (entrada.duracionRecomendadaEnSegundos ?? null) as number | null,
     pesoRecomendadoKg: (entrada.pesoRecomendadoKg ?? null) as number | null,
     descansoEnSegundos: (entrada.descansoEnSegundos ?? null) as number | null,
-    ...(entrada.rirRecomendado !== undefined ? { rirRecomendado: entrada.rirRecomendado as number | null } : {}),
+    rirRecomendado: (entrada.rirRecomendado ?? null) as number | null,
     ...(creando ? { ejercicioId: leerIdentificadorDeRuta(entrada.ejercicioId) } : {}),
   };
 }
@@ -67,6 +73,16 @@ export class EjerciciosDeRutinaController {
     const datos = leerDatos(cuerpo, false);
 
     return this.ejecutar(() => this.ejercicios.modificar(peticion.session.usuarioId!, alumnoId, planId, rutinaId, id, datos));
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @RequerirRol('entrenador')
+  eliminar(@Param() parametros: Record<string, string>, @Req() peticion: Request) {
+    const { alumnoId, planId, rutinaId } = this.identificadores(parametros);
+    const id = leerIdentificadorDeRuta(parametros.id);
+
+    return this.ejecutar(() => this.ejercicios.eliminar(peticion.session.usuarioId!, alumnoId, planId, rutinaId, id));
   }
 
   private identificadores(parametros: Record<string, string>) {
