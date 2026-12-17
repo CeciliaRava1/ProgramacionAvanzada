@@ -107,6 +107,30 @@ test('editar y eliminar comprueban el dueño del plan antes de escribir y distin
   await assert.rejects(servicio.eliminar(1, 2, 3), PlanNoEncontradoError);
 });
 
+test('RN-16: un plan vencido no se edita (ni sus rutinas ni ejercicios), pero se puede consultar y eliminar', async () => {
+  const { GestionarPlanes } = await import('../dist/planes/aplicacion/gestionar-planes.js');
+  const { GestionarRutinas } = await import('../dist/planes/aplicacion/gestionar-rutinas.js');
+  const { PlanVencidoError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');
+  const llamadas = [];
+  const repositorio = {
+    buscarPorAlumno: async () => [{ id: 3, alumnoId: 2, entrenadorId: 1, nombre: 'Plan', objetivo: 'Salud', fechaDeInicio: '2020-01-01', diasPorSemana: 3, eliminado: false }],
+    modificar: async () => { llamadas.push('modificar'); return true; },
+    eliminar: async () => { llamadas.push('eliminar'); return true; },
+  };
+  const planes = new GestionarPlanes(repositorio, { buscarVinculacion: async () => ({ alumnoId: 2, entrenadorId: 1 }) });
+  await assert.rejects(planes.modificar(1, 2, 3, { nombre: 'Plan', objetivo: 'Salud' }), PlanVencidoError);
+  assert.equal((await planes.acceder(1, 2, 3)).id, 3);
+  const rutinas = new GestionarRutinas({
+    buscarPorPlan: async () => [], modificar: async () => { llamadas.push('rutina'); return null; }, eliminar: async () => { llamadas.push('rutina'); return true; },
+  }, planes);
+  assert.deepEqual(await rutinas.listar(1, 2, 3), []);
+  await assert.rejects(rutinas.modificar(1, 2, 3, 5, { nombre: 'Rutina', descripcion: null }), PlanVencidoError);
+  await assert.rejects(rutinas.eliminar(1, 2, 3, 5), PlanVencidoError);
+  await assert.rejects(rutinas.exigirPlanEditable(1, 2, 3), PlanVencidoError);
+  await planes.eliminar(1, 2, 3);
+  assert.deepEqual(llamadas, ['eliminar']);
+});
+
 test('el controlador valida formato, ignora identidades externas y no expone errores internos', async () => {
   const { PlanesController } = await import('../dist/planes/presentacion/planes.controller.js');
   const { DatosDePlanInvalidosError, PlanYaExisteError, PlanNoEncontradoError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');

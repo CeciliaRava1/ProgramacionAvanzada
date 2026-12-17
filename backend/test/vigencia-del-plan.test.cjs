@@ -37,3 +37,16 @@ test('la fecha de hoy sigue el calendario local y las fechas inexistentes se rec
   assert.equal(esFechaDeCalendario('2026-1-05'), false);
   assert.equal(sumarMeses('2026-12-16', 2), '2027-02-16');
 });
+
+test('RN-06: un plan finalizado al terminar la vinculación deja de ser vigente y no impide crear otro', async () => {
+  const { estadoDelPlan, elegirPlanVigente } = await import('../dist/planes/dominio/vigencia-del-plan.js');
+  const hoy = '2026-12-17';
+  const delAnterior = { id: 1, fechaDeInicio: null, eliminado: false, finalizado: true };
+  assert.equal(estadoDelPlan(delAnterior, hoy), 'finalizado');
+  assert.equal(elegirPlanVigente([delAnterior], hoy), null);
+  // Si ya había vencido, se muestra como vencido; si fue eliminado, como eliminado.
+  assert.equal(estadoDelPlan({ ...delAnterior, fechaDeInicio: '2026-01-01' }, hoy), 'vencido');
+  assert.equal(estadoDelPlan({ ...delAnterior, eliminado: true }, hoy), 'eliminado');
+  const delNuevo = { id: 2, fechaDeInicio: null, eliminado: false, finalizado: false };
+  assert.equal(elegirPlanVigente([delAnterior, delNuevo], hoy).id, 2);
+});

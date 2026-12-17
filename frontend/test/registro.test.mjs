@@ -15,11 +15,11 @@ test('valida campos obligatorios, límites, formato, DNI y fecha antes del enví
   assert.ok(obtenerErroresDeDatosDeCuenta({ ...entrada, correo: 'a\0@example.test' }, FECHA_DE_REFERENCIA).correo);
 });
 
-test('el DNI tiene 7 u 8 dígitos y rechaza letras, puntos y espacios', () => {
-  for (const dni of ['1234567', '12345678']) {
+test('el DNI tiene 7 u 8 dígitos y rechaza letras y puntos; ignora espacios de los extremos', () => {
+  for (const dni of ['1234567', '12345678', ' 12345678 ']) {
     assert.equal(obtenerErroresDeDatosDeCuenta({ ...entrada, dni }, FECHA_DE_REFERENCIA).dni, undefined);
   }
-  for (const dni of ['123456', '123456789', '12.345.678', '1234567A', ' 12345678', '12345678 ', '']) {
+  for (const dni of ['123456', '123456789', '12.345.678', '1234567A', '']) {
     assert.ok(obtenerErroresDeDatosDeCuenta({ ...entrada, dni }, FECHA_DE_REFERENCIA).dni, dni);
   }
 });

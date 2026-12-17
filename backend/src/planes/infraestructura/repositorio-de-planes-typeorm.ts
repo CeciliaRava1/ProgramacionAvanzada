@@ -5,7 +5,7 @@ import { EsquemaDeVinculacion } from '../../usuarios/infraestructura/repositorio
 import type { PlanConBaja, PlanDeEntrenamiento, PlanGuardado } from '../dominio/plan-de-entrenamiento.js';
 import { RepositorioDePlanes, type CambiosDePlan, type TransaccionDePlanes } from '../dominio/repositorio-de-planes.js';
 
-type PlanAlmacenado = PlanDeEntrenamiento & { fechaBaja?: Date | null };
+type PlanAlmacenado = PlanDeEntrenamiento & { fechaBaja?: Date | null; fechaDeFinalizacion?: Date | null };
 
 export const EsquemaDePlan = new EntitySchema<PlanAlmacenado>({
   name: 'PlanDeEntrenamiento', tableName: 'planes_de_entrenamiento',
@@ -18,15 +18,18 @@ export const EsquemaDePlan = new EntitySchema<PlanAlmacenado>({
     fechaDeInicio: { name: 'fecha_de_inicio', type: 'date', nullable: true },
     diasPorSemana: { name: 'dias_por_semana', type: 'tinyint', unsigned: true, nullable: true },
     fechaBaja: { name: 'fecha_baja', type: 'datetime', precision: 3, nullable: true, deleteDate: true, select: false },
+    fechaDeFinalizacion: { name: 'fecha_de_finalizacion', type: 'datetime', precision: 3, nullable: true, select: false },
   },
 });
 
-/** Lee los planes del alumno con su baja lógica; la marca de eliminado se deriva de fecha_baja. */
+/** Lee los planes del alumno con su baja lógica y su finalización (RN-06), derivadas de fecha_baja y fecha_de_finalizacion. */
 export async function buscarPlanesDelAlumno(gestor: EntityManager, alumnoId: number): Promise<PlanConBaja[]> {
   const almacenados = await gestor.getRepository(EsquemaDePlan).createQueryBuilder('plan')
-    .withDeleted().addSelect('plan.fechaBaja')
+    .withDeleted().addSelect('plan.fechaBaja').addSelect('plan.fechaDeFinalizacion')
     .where('plan.alumnoId = :alumnoId', { alumnoId }).orderBy('plan.id', 'DESC').getMany();
-  return almacenados.map(({ fechaBaja, ...plan }) => ({ ...plan, id: plan.id as number, eliminado: fechaBaja != null }));
+  return almacenados.map(({ fechaBaja, fechaDeFinalizacion, ...plan }) => ({
+    ...plan, id: plan.id as number, eliminado: fechaBaja != null, finalizado: fechaDeFinalizacion != null,
+  }));
 }
 
 export class RepositorioDePlanesTypeOrm extends RepositorioDePlanes {

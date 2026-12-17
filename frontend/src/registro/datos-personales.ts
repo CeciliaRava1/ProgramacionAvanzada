@@ -10,9 +10,9 @@ export function fechaDeHoy(): string {
   return `${ahora.getFullYear()}-${mes}-${dia}`;
 }
 
-/** El DNI argentino tiene 7 u 8 dígitos, sin puntos ni espacios. El backend vuelve a validarlo. */
+/** El DNI argentino tiene 7 u 8 dígitos, sin puntos; los espacios de los extremos se ignoran, igual que en el backend. */
 export function errorDeDni(dni: string): string | null {
-  return /^\d{7,8}$/.test(dni) ? null : 'Ingresá un DNI de 7 u 8 dígitos, sin puntos ni espacios.';
+  return /^\d{7,8}$/.test(dni.trim()) ? null : 'Ingresá un DNI de 7 u 8 dígitos, sin puntos ni espacios.';
 }
 
 /** Se compara con la fecha de hoy recibida por parámetro para que la regla sea determinista. */

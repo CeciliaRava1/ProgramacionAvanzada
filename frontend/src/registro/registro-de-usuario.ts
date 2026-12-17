@@ -61,7 +61,7 @@ export async function registrarUsuario(
         nombre: entrada.nombre,
         apellido: entrada.apellido,
         correo: entrada.correo,
-        dni: entrada.dni,
+        dni: entrada.dni.trim(),
         fechaDeNacimiento: entrada.fechaDeNacimiento,
         ...(tipoDeCuenta === 'entrenador' && entrada.horario !== undefined ? { horario: ordenarTurnos(entrada.horario) } : {}),
       }),

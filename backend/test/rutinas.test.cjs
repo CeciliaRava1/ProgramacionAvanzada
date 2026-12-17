@@ -37,18 +37,20 @@ test('los casos de uso comprueban el plan autorizado antes de consultar o guarda
     diaMaximoDeEjercicios: async (id) => { assert.equal(id, 5); return maximo; },
     modificarDias: async (id, nuevos) => { escrituras++; return { ...guardada, id, diasDeEntrenamiento: nuevos, interno: true }; },
   };
+  async function acceder(entrenadorId, alumnoId, planId) {
+    assert.deepEqual([entrenadorId, alumnoId], [1, 2]);
+    if (!permitido) throw new AccesoAPlanDenegadoError('Sin permiso');
+    if (planId !== 4) throw new PlanNoEncontradoError();
+    return { id: 4 };
+  }
   const servicio = new GestionarRutinas({
     buscarPorPlan: async (id) => { assert.equal(id, 4); accesos++; return [{ ...guardada, interno: true }]; },
     modificar: async (id, planId, datos) => { escrituras++; assert.deepEqual([id, planId], [5, 4]); return existe ? { id, planId, ...datos, diasDeEntrenamiento: 3, interno: true } : null; },
     eliminar: async (id, planId) => { escrituras++; assert.deepEqual([id, planId], [5, 4]); return eliminable; },
     conPlan: async (planId, accion) => { assert.equal(planId, 4); accesos++; return accion(transaccion); },
   }, {
-    acceder: async (entrenadorId, alumnoId, planId) => {
-      assert.deepEqual([entrenadorId, alumnoId], [1, 2]);
-      if (!permitido) throw new AccesoAPlanDenegadoError('Sin permiso');
-      if (planId !== 4) throw new PlanNoEncontradoError();
-      return { id: 4 };
-    },
+    acceder,
+    accederParaEditar: acceder,
   });
   assert.deepEqual(await servicio.listar(1, 2, 4), [guardada]);
   assert.deepEqual(await servicio.crear(1, 2, 4, { nombre: ' Empuje ' }), guardada);

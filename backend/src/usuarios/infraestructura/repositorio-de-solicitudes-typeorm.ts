@@ -1,4 +1,4 @@
-import { DataSource, EntitySchema, QueryFailedError } from 'typeorm';
+import { DataSource, EntitySchema, QueryFailedError, type EntityManager } from 'typeorm';
 import type { SolicitudDeEntrenador, Vinculacion } from '../dominio/solicitud-de-entrenador.js';
 import { SolicitudEnConflictoError, SolicitudNoEncontradaError } from '../dominio/solicitud-de-entrenador.js';
 import {
@@ -24,6 +24,17 @@ export const EsquemaDeVinculacion = new EntitySchema<Vinculacion>({
     entrenadorId: { name: 'entrenador_id', type: 'int', unsigned: true },
   },
 });
+
+/**
+ * RN-06: al terminar la vinculación, los planes en curso del alumno pasan a ser históricos (se conservan con sus
+ * entrenamientos) y un entrenador nuevo puede crearle otro. Consulta directa para no importar el esquema de planes.
+ */
+export function finalizarPlanesDelAlumno(gestor: EntityManager, alumnoId: number): Promise<unknown> {
+  return gestor.query(
+    'UPDATE planes_de_entrenamiento SET fecha_de_finalizacion = UTC_TIMESTAMP(3) WHERE alumno_id = ? AND fecha_baja IS NULL AND fecha_de_finalizacion IS NULL',
+    [alumnoId],
+  );
+}
 
 export class RepositorioDeSolicitudesTypeOrm extends RepositorioDeSolicitudes {
   constructor(private readonly dataSource: DataSource) { super(); }
@@ -89,6 +100,7 @@ export class RepositorioDeSolicitudesTypeOrm extends RepositorioDeSolicitudes {
           // Se ejecuta bajo el mismo bloqueo del alumno que aceptar o solicitar, así no se pisan.
           eliminarVinculacion: async () => {
             await vinculaciones.delete({ alumnoId });
+            await finalizarPlanesDelAlumno(manager, alumnoId);
           },
         });
       });

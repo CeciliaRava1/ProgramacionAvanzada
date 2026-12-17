@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { obtenerAlumnosAsignados, type AlumnoAsignado } from './alumnos-asignados.ts';
 import { PanelDeSolicitudes } from './PanelDeSolicitudes.tsx';
 import { PanelDePlanDelAlumno } from '../planes/PanelDePlanDelAlumno.tsx';
+import { MetricasDelAlumnoVinculado } from './MetricasDelAlumnoVinculado.tsx';
 import type { RutaDelEntrenador, NavegarEntrenador } from './navegacion-del-entrenador.ts';
 import { Icono } from '../interfaz/Icono.tsx';
 import { consultarDatosFaltantesDeAlumnos, textosDeDatosFaltantes, type DatosFaltantesDelAlumno } from './datos-faltantes-de-alumnos.ts';
@@ -72,6 +73,15 @@ export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado 
   const seleccionado = alumnos?.find(alumno => alumno.id === ruta.alumnoId);
 
   if (ruta.alumnoId !== undefined) {
+    if (seleccionado && ruta.pantalla === 'metricas-del-alumno') {
+      return <MetricasDelAlumnoVinculado
+        key={seleccionado.id}
+        alumno={seleccionado}
+        alVolver={() => alNavegar({ pantalla: 'alumnos' })}
+        alVerPlan={() => alNavegar({ pantalla: 'alumno', alumnoId: seleccionado.id })}
+      />;
+    }
+
     if (seleccionado) {
       return <PanelDePlanDelAlumno
         key={seleccionado.id}
@@ -144,6 +154,9 @@ export function PanelDeAlumnosDelEntrenador({ ruta, alNavegar, alCambiarOcupado 
                       <span key={texto} className={'row-meta' + (delEntrenador ? ' falta' : '')}>{texto}</span>))}
               </span>
               <Icono nombre="flecha" />
+            </button>
+            <button type="button" className="secondary atajo-de-metricas" onClick={() => alNavegar({ pantalla: 'metricas-del-alumno', alumnoId: alumno.id })}>
+              Ver métricas de {alumno.nombre}
             </button>
           </li>)}
         </ul>}

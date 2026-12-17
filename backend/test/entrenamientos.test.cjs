@@ -293,7 +293,7 @@ test('las métricas del alumno usan todos sus entrenamientos; las del entrenador
   const { AccesoAEntrenamientoDenegadoError } = await import('../dist/entrenamientos/dominio/entrenamiento.js');
   const anterior = { ...guardado, id: 6, planId: 3, entrenadorDelPlanId: 9, fecha: '2026-12-01', ejercicios: [{ ...guardado.ejercicios[0], series: [{ numero: 1, repeticiones: 10, duracionEnSegundos: null, pesoKg: 80, rir: 0 }] }] };
   let vinculacion = { alumnoId: 2, entrenadorId: 1 };
-  const servicio = new ConsultarMetricas({ buscarPorAlumno: async (alumnoId) => { assert.equal(alumnoId, 2); return [guardado, anterior]; } }, { buscarVinculacion: async () => vinculacion });
+  const servicio = new ConsultarMetricas({ buscarPorAlumno: async (alumnoId) => { assert.equal(alumnoId, 2); return [guardado, anterior]; }, buscarEjerciciosDeRutinaDePlanes: async () => [] }, { buscarVinculacion: async () => vinculacion });
   const delAlumno = await servicio.delAlumno(2);
   assert.equal(delAlumno.hayDatos, true);
   assert.equal(delAlumno.seriesTotales, 2);

@@ -14,6 +14,8 @@ x-backend-environment: &backend-environment
   SMTP_HOST: mailpit
   SMTP_PUERTO: "1025"
   CORREO_REMITENTE: ${CORREO_REMITENTE:-GymHelper <no-responder@gymhelper.local>}
+  # "Hoy" (fecha de los entrenamientos, vigencia y alertas) se calcula con la hora de Argentina, no con UTC.
+  TZ: ${TZ:-America/Argentina/Buenos_Aires}
   HOST: 0.0.0.0
   PORT: "3000"
   # Docker Desktop (Windows) no propaga eventos de archivos a los contenedores: se consulta por polling.

@@ -99,7 +99,7 @@ export function ListaDeEntrenadores({ alSolicitar }: {
               {entrenadores.map((entrenador) => (
                 <li key={entrenador.id} className="tarjeta-de-superficie flex flex-col p-6 [overflow-wrap:anywhere]">
                   <h3 className="text-lg font-semibold text-body">{entrenador.nombre} {entrenador.apellido}</h3>
-                  {entrenador.horario.length > 0 && <p className="mt-2 text-sm text-muted">Horario: {formatearTurnos(entrenador.horario)}</p>}
+                  <p className="mt-2 text-sm text-muted">Horario: {entrenador.horario.length > 0 ? formatearTurnos(entrenador.horario) : 'Sin horario'}</p>
                   <div className="flex-1" />
                   <button
                     type="button"

@@ -74,6 +74,8 @@ export function esCuentaGestionada(valor: unknown, tipo: TipoDeCuenta): valor is
     (tipo === 'alumnos' ? esEntrenadorDeAlumno(cuenta.entrenador) : esListaDeTurnosValida(cuenta.horario));
 }
 
+export const CORREO_REPETIDO = 'Ya existe una cuenta con ese correo electrónico.';
+
 /** Centraliza cookies y mensajes de error; nunca muestra textos internos del servidor. */
 async function pedir(
   tipo: TipoDeCuenta, ruta: string, metodo: string, senal: AbortSignal, estadoEsperado: number, cuerpo?: unknown,
@@ -91,7 +93,7 @@ async function pedir(
   }
   if (!respuesta.ok) {
     const erroresDeCampo: ErroresDeCampoDeCuenta = {};
-    if (respuesta.status === 400) {
+    if (respuesta.status === 400 || respuesta.status === 409) {
       const error: unknown = await respuesta.json().catch(() => null);
       if (typeof error === 'object' && error !== null && 'erroresDeCampo' in error &&
           typeof error.erroresDeCampo === 'object' && error.erroresDeCampo !== null) {
@@ -101,11 +103,18 @@ async function pedir(
         }
       }
     }
+    // US-05 y US-09: un 409 con error en el correo es un correo repetido; sin él, la cuenta fue dada de baja.
+    const correoRepetido = respuesta.status === 409 && erroresDeCampo.correo !== undefined;
+    if (respuesta.status === 409) {
+      for (const campo of Object.keys(erroresDeCampo) as (keyof ErroresDeCampoDeCuenta)[]) delete erroresDeCampo[campo];
+      if (correoRepetido) erroresDeCampo.correo = CORREO_REPETIDO;
+    }
     throw new ErrorDeCuenta(
       respuesta.status === 401 ? 'Tu sesión venció. Volvé a iniciar sesión.' :
         respuesta.status === 403 ? 'No tenés permiso para gestionar cuentas.' :
           respuesta.status === 404 ? 'La cuenta ya no está disponible. Actualizá el listado.' :
-            respuesta.status === 409 ? 'Ya existe una cuenta con ese correo o la cuenta fue dada de baja. Actualizá el listado.' :
+            correoRepetido ? CORREO_REPETIDO :
+              respuesta.status === 409 ? 'La cuenta fue dada de baja. Actualizá el listado.' :
               respuesta.status === 400 ? 'Revisá los datos ingresados.' : 'No se pudo completar la operación. Intentá nuevamente.',
       respuesta.status,
       erroresDeCampo,
@@ -131,7 +140,7 @@ export async function modificarCuenta(
     nombre: entrada.nombre,
     apellido: entrada.apellido,
     correo: entrada.correo,
-    dni: entrada.dni,
+    dni: entrada.dni.trim(),
     fechaDeNacimiento: entrada.fechaDeNacimiento,
     ...(tipo === 'entrenadores' && entrada.horario !== undefined ? { horario: ordenarTurnos(entrada.horario) } : {}),
   });

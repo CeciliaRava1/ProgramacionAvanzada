@@ -130,7 +130,7 @@ export function EditorDeEjercicioDeRutina({ ejercicio, elemento, diasDeEntrenami
   }
 
   return <section aria-label="Indicaciones del ejercicio">
-    <p className="muted small">{ejercicio.musculoObjetivo} · {ejercicio.equipamiento}</p>
+    <p className="muted small">{ejercicio.parteDelCuerpo} · {ejercicio.musculoObjetivo} · {ejercicio.equipamiento}</p>
     <details className="descripcion-del-ejercicio">
       <summary><Icono nombre="flecha" />Cómo se realiza</summary>
       <p>{ejercicio.instrucciones}</p>

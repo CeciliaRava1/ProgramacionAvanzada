@@ -10,6 +10,8 @@ import { GruposDeEjerciciosPorDia } from './GruposDeEjerciciosPorDia.tsx';
 import { resumenDeDias } from './dias-de-rutina.ts';
 import { avisosDelAlumno, type VinculoDelAlumno } from './avisos-del-alumno.ts';
 import { AvisosDelAlumno } from './AvisosDelAlumno.tsx';
+import { motivoParaNoRegistrar } from './permiso-para-registrar.ts';
+import { hoyComoFecha } from './fechas-del-plan.ts';
 
 /** Vista del alumno: su plan, sus rutinas y los ejercicios de cada una (solo lectura salvo fecha y días). */
 export function PanelDePlanificacionDelAlumno({ alumnoId, rutinaId, alAbrirRutina, alRegistrarEntrenamiento, alVolver, alVerPlanesAnteriores, vinculo = 'desconocido', alIrAEntrenadores }: {
@@ -109,14 +111,18 @@ export function PanelDePlanificacionDelAlumno({ alumnoId, rutinaId, alAbrirRutin
             diasDeEntrenamiento={detalle.rutina.diasDeEntrenamiento}
             ejercicios={detalle.ejercicios}
             textoDelDiaVacio="Tu entrenador todavía no cargó ejercicios para este día."
-            accionDelDia={dia => <div className="notice">
-              <button type="button" className="secondary" onClick={() => alRegistrarEntrenamiento(detalle.rutina.id, dia)}>
-                <Icono nombre="mas" />Registrar entrenamiento de este día
-              </button>
-            </div>}
+            accionDelDia={dia => {
+              const motivo = motivoParaNoRegistrar(vinculo, planificacion?.plan?.fechaDeInicio ?? null, hoyComoFecha());
+              return <div className="notice">
+                <button type="button" className="secondary" disabled={motivo !== null} aria-describedby={motivo ? 'motivo-para-no-registrar-' + dia : undefined} onClick={() => alRegistrarEntrenamiento(detalle.rutina.id, dia)}>
+                  <Icono nombre="mas" />Registrar entrenamiento de este día
+                </button>
+                {motivo && <p id={'motivo-para-no-registrar-' + dia} className="muted small">{motivo}</p>}
+              </div>;
+            }}
             renderizar={elemento => <article className="ejercicio-del-alumno" aria-labelledby={'ejercicio-del-alumno-' + elemento.id}>
               <h4 id={'ejercicio-del-alumno-' + elemento.id} className="row-title">{elemento.ejercicio.nombre}</h4>
-              <p className="row-meta">{elemento.ejercicio.musculoObjetivo} · {elemento.ejercicio.equipamiento}</p>
+              <p className="row-meta">{elemento.ejercicio.parteDelCuerpo} · {elemento.ejercicio.musculoObjetivo} · {elemento.ejercicio.equipamiento}</p>
               <p className="resumen-del-ejercicio-del-alumno">{resumenDeEjercicioDeRutina(elemento)}</p>
               {(elemento.descansoEnSegundos !== null || elemento.rirRecomendado !== null) &&
                 <p className="row-meta">

@@ -19,12 +19,16 @@ export interface TransaccionDeRegistro {
   reemplazarSeriesDelEjercicio(ejercicioDeEntrenamientoId: number, series: SerieRealizada[]): Promise<void>;
 }
 
+export type EjercicioDeRutinaDelPlan = EjercicioDeRutina & { planId: number };
+
 export abstract class RepositorioDeEntrenamientos {
   // El bloqueo por alumno también coordina el registro con el cambio de la fecha de inicio (US-45).
   abstract conAlumno<T>(alumnoId: number, accion: (transaccion: TransaccionDeRegistro) => Promise<T>): Promise<T>;
   abstract buscarPorId(id: number): Promise<EntrenamientoGuardado | null>;
   /** Todos los entrenamientos del alumno, de cualquier plan, del más reciente al más antiguo. */
   abstract buscarPorAlumno(alumnoId: number): Promise<EntrenamientoGuardado[]>;
+  /** Ejercicios actuales de las rutinas de esos planes, con su plan: el cumplimiento cuenta lo que no se registró (métrica 7). */
+  abstract buscarEjerciciosDeRutinaDePlanes(planIds: number[]): Promise<EjercicioDeRutinaDelPlan[]>;
   /** Reemplaza las series de cada ejercicio indicado y marca el entrenamiento como modificado. */
   abstract reemplazarSeries(id: number, seriesPorEjercicio: Map<number, SerieRealizada[]>): Promise<void>;
 }

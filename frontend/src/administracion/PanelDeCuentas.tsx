@@ -160,8 +160,8 @@ export function PanelDeCuentas({ tipo }: { tipo: TipoDeCuenta }) {
             <span className="row-meta">{cuenta.correo}</span>
             {!esEntrenador &&
               <span className="row-meta">{cuenta.entrenador ? `Entrenador: ${cuenta.entrenador.nombre} ${cuenta.entrenador.apellido}` : 'Sin entrenador'}</span>}
-            {esEntrenador && cuenta.horario && cuenta.horario.length > 0 &&
-              <span className="row-meta">Horario: {formatearTurnos(cuenta.horario)}</span>}
+            {esEntrenador &&
+              <span className="row-meta">Horario: {cuenta.horario && cuenta.horario.length > 0 ? formatearTurnos(cuenta.horario) : 'Sin horario'}</span>}
             {datosFaltantesDeLaCuenta(cuenta).length > 0 &&
               <span className="row-meta falta">{textoDeDatosFaltantes(datosFaltantesDeLaCuenta(cuenta))}</span>}
             <span className={'row-meta estado-de-cuenta' + (cuenta.activa ? '' : ' inactiva')}>{cuenta.activa ? 'Activa' : 'Dada de baja'}</span>

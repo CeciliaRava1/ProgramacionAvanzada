@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, InternalServerErrorException, NotFoundException,
+  BadRequestException, ConflictException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, InternalServerErrorException, NotFoundException,
   Param, Post, Put, Req, UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -7,7 +7,7 @@ import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
 import { RequerirRol, GuardiaDeRol } from '../../usuarios/presentacion/guardia-de-rol.js';
 import { AccesoAPlanDenegadoError } from '../aplicacion/gestionar-planes.js';
 import { GestionarEjerciciosDeRutina } from '../aplicacion/gestionar-ejercicios-de-rutina.js';
-import { PlanNoEncontradoError } from '../dominio/plan-de-entrenamiento.js';
+import { PlanNoEncontradoError, PlanVencidoError } from '../dominio/plan-de-entrenamiento.js';
 import { RutinaNoEncontradaError } from '../dominio/rutina.js';
 import { EjercicioNoEncontradoError } from '../dominio/ejercicio.js';
 import { DatosDeEjercicioDeRutinaInvalidosError, type DatosDeEjercicioDeRutina, type TipoDeMedicion } from '../dominio/ejercicio-de-rutina.js';
@@ -98,6 +98,7 @@ export class EjerciciosDeRutinaController {
       return await accion();
     } catch (error: unknown) {
       if (error instanceof AccesoAPlanDenegadoError) throw new ForbiddenException(error.message);
+      if (error instanceof PlanVencidoError) throw new ConflictException(error.message);
       if (error instanceof PlanNoEncontradoError || error instanceof RutinaNoEncontradaError || error instanceof EjercicioNoEncontradoError) {
         throw new NotFoundException(error.message);
       }

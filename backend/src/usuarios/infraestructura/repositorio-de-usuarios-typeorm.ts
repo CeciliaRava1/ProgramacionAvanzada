@@ -119,6 +119,11 @@ export class RepositorioDeUsuariosTypeOrm extends RepositorioDeUsuarios {
       // Las tablas de vinculación pertenecen al repositorio de solicitudes; se usan consultas directas
       // para no importar su esquema desde aquí (importaría de vuelta a este archivo).
       await manager.query(`DELETE FROM vinculaciones WHERE ${columna} = ?`, [id]);
+      // RN-06: los planes en curso de esa vinculación pasan a ser históricos (se conservan con sus entrenamientos).
+      await manager.query(
+        `UPDATE planes_de_entrenamiento SET fecha_de_finalizacion = UTC_TIMESTAMP(3) WHERE ${columna} = ? AND fecha_baja IS NULL AND fecha_de_finalizacion IS NULL`,
+        [id],
+      );
       await manager.query(`UPDATE solicitudes_de_entrenador SET estado = 'cancelada' WHERE ${columna} = ? AND estado = 'pendiente'`, [id]);
       await manager.query("DELETE FROM sesiones WHERE JSON_UNQUOTE(JSON_EXTRACT(datos, '$.usuarioId')) = ?", [String(id)]);
       return true;

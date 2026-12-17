@@ -219,7 +219,7 @@ export function PanelDeEntrenadorDelAlumno({ mostrarLista, alCambiarMostrarLista
               {vinculacion.estado === 'pendiente' ? 'Pendiente de aceptación' : 'Mi entrenador'}
             </h3>
             <p className="mt-4 text-lg">{vinculacion.entrenador.nombre} {vinculacion.entrenador.apellido}</p>
-            {vinculacion.entrenador.horario.length > 0 && <p className="mt-2 text-sm text-muted">Horario: {formatearTurnos(vinculacion.entrenador.horario)}</p>}
+            <p className="mt-2 text-sm text-muted">Horario: {vinculacion.entrenador.horario.length > 0 ? formatearTurnos(vinculacion.entrenador.horario) : 'Sin horario'}</p>
             {vinculacion.estado === 'asignado' &&
               (
                 <div className="mt-6">

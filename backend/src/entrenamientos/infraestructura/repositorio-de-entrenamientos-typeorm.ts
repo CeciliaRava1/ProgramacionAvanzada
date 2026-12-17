@@ -10,7 +10,7 @@ import type { Vinculacion } from '../../usuarios/dominio/solicitud-de-entrenador
 import { EsquemaDeUsuario } from '../../usuarios/infraestructura/repositorio-de-usuarios-typeorm.js';
 import { EsquemaDeVinculacion } from '../../usuarios/infraestructura/repositorio-de-solicitudes-typeorm.js';
 import type { EjercicioARegistrar, EjercicioRealizado, EntrenamientoGuardado, EntrenamientoNuevo, SerieRealizada } from '../dominio/entrenamiento.js';
-import { RepositorioDeEntrenamientos, type TransaccionDeRegistro } from '../dominio/repositorio-de-entrenamientos.js';
+import { RepositorioDeEntrenamientos, type EjercicioDeRutinaDelPlan, type TransaccionDeRegistro } from '../dominio/repositorio-de-entrenamientos.js';
 
 interface EntrenamientoAlmacenado {
   id?: number;
@@ -203,6 +203,16 @@ export class RepositorioDeEntrenamientosTypeOrm extends RepositorioDeEntrenamien
 
   buscarPorAlumno(alumnoId: number): Promise<EntrenamientoGuardado[]> {
     return leerEntrenamientos(this.baseDeDatos.manager, { alumnoId });
+  }
+
+  async buscarEjerciciosDeRutinaDePlanes(planIds: number[]): Promise<EjercicioDeRutinaDelPlan[]> {
+    if (planIds.length === 0) return [];
+    const rutinas = await this.baseDeDatos.getRepository(EsquemaDeRutina).find({ where: { planId: In(planIds) } }) as RutinaGuardada[];
+    if (rutinas.length === 0) return [];
+    const planDeRutina = new Map(rutinas.map((rutina) => [rutina.id, rutina.planId]));
+    const ejercicios = await this.baseDeDatos.getRepository(EsquemaDeEjercicioDeRutina)
+      .find({ where: { rutinaId: In([...planDeRutina.keys()]) }, order: { id: 'ASC' } }) as EjercicioDeRutina[];
+    return ejercicios.map((ejercicio) => ({ ...ejercicio, planId: planDeRutina.get(ejercicio.rutinaId)! }));
   }
 
   reemplazarSeries(id: number, seriesPorEjercicio: Map<number, SerieRealizada[]>): Promise<void> {

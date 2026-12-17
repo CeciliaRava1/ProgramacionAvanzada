@@ -19,7 +19,7 @@ export function hoyComoFecha(ahora: Date = new Date()): string {
 /** RN de US-45: la fecha de inicio debe ser hoy o una fecha futura. Devuelve el error en español o null. */
 export function validarFechaDeInicio(fecha: string, hoy: string): string | null {
   if (!esFechaIso(fecha)) return 'Ingresá una fecha válida.';
-  if (fecha < hoy) return 'La fecha debe ser hoy o una fecha futura.';
+  if (fecha < hoy) return 'Elegí hoy o una fecha futura.';
   return null;
 }
 

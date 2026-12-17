@@ -15,7 +15,7 @@ export interface PlanDeEntrenamiento {
 
 export type PlanGuardado = PlanDeEntrenamiento & { id: number };
 /** Plan guardado con su baja lógica; el estado de vigencia se calcula a partir de ella. */
-export type PlanConBaja = PlanGuardado & { eliminado: boolean };
+export type PlanConBaja = PlanGuardado & { eliminado: boolean; finalizado?: boolean };
 export type DatosDePlan = Pick<PlanDeEntrenamiento, 'nombre' | 'objetivo'>;
 export type ErroresDeCampoDePlan = Partial<Record<'nombre' | 'objetivo' | 'fechaDeInicio' | 'diasPorSemana', string>>;
 
@@ -36,6 +36,11 @@ export class PlanYaExisteError extends Error {
 
 export class PlanNoEncontradoError extends Error {
   constructor() { super('El plan ya no está disponible.'); }
+}
+
+/** RN-16: un plan vencido queda como historial; para seguir entrenando se crea uno nuevo. */
+export class PlanVencidoError extends Error {
+  constructor() { super('El plan está vencido: ya no se puede modificar. Creá un plan nuevo para el alumno.'); }
 }
 
 export class PlanVigenteNoEncontradoError extends Error {

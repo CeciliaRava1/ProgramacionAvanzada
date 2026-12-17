@@ -19,3 +19,9 @@ test('rutas incompletas, identificadores inválidos y segmentos extra vuelven a 
     assert.deepEqual(interpretarRutaDelEntrenador(hash), { pantalla: 'alumnos' }, hash);
   }
 });
+
+test('US-42: el atajo a las métricas de un alumno tiene su propia ruta', () => {
+  assert.deepEqual(interpretarRutaDelEntrenador('#metricas-del-alumno/7'), { pantalla: 'metricas-del-alumno', alumnoId: 7 });
+  assert.equal(hrefDelEntrenador({ pantalla: 'metricas-del-alumno', alumnoId: 7 }), '#metricas-del-alumno/7');
+  assert.deepEqual(interpretarRutaDelEntrenador('#metricas-del-alumno'), { pantalla: 'alumnos' });
+});

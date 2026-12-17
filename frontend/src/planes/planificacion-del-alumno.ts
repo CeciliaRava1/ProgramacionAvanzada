@@ -239,3 +239,22 @@ export async function consultarRutinaDelAlumno(
 
   return valor;
 }
+
+/** RN-18: rutina de un plan anterior (vencido, finalizado o eliminado), solo para consulta. */
+export async function consultarRutinaDelHistorial(
+  rutinaId: number,
+  planId: number,
+  senal: AbortSignal,
+): Promise<VistaDeRutinaDelAlumno> {
+  if (!esIdentificador(rutinaId) || !esIdentificador(planId)) {
+    throw new ErrorDePlanificacion('Seleccioná una rutina válida.', 400);
+  }
+
+  const valor = await pedir('/historial/rutinas/' + rutinaId, senal);
+
+  if (!esVistaDeRutina(valor, rutinaId, planId)) {
+    respuestaInvalida();
+  }
+
+  return valor;
+}

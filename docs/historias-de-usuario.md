@@ -23,14 +23,14 @@ IDs retirados en la v9 (no se reutilizan): US-11, US-12, US-13 y US-14 (el catá
 
 ## 1. Reglas de negocio vigentes
 
-- **RN-01** El alumno solo registra entrenamientos si está vinculado a un entrenador.
+- **RN-01** El alumno solo registra entrenamientos si está vinculado a un entrenador. Sin entrenador, el botón de registrar se muestra deshabilitado con el motivo.
 - **RN-02** Un alumno tiene como máximo un entrenador (0/1). Un entrenador tiene varios alumnos.
 - **RN-03** El Admin da de alta, modifica y da de baja a alumnos y entrenadores. La baja es siempre lógica y conserva todos los datos.
 - **RN-04** Si se da de baja a un entrenador, se finalizan sus vinculaciones y se cancelan sus solicitudes pendientes. Los alumnos conservan todo.
 - **RN-05** El entrenador solo accede a los datos de sus alumnos vinculados. El alumno solo accede a los suyos.
-- **RN-06** Cualquiera de las dos partes puede finalizar la vinculación. Se conservan el plan y los entrenamientos y el entrenador pierde el acceso. Un nuevo entrenador no hereda el plan anterior.
-- **RN-07** Un alumno tiene como máximo un plan vigente, creado y asignado por su entrenador. Un plan es vigente si no fue eliminado ni venció. Un plan vencido o eliminado no impide crear uno nuevo y se conserva como histórico.
-- **RN-08** La fecha de inicio del plan la define el alumno. Debe ser la fecha actual o una futura, y puede cambiarla mientras no haya registrado ningún entrenamiento. No se pueden registrar entrenamientos antes de esa fecha. El plan vence 2 meses después de esa fecha.
+- **RN-06** Cualquiera de las dos partes puede finalizar la vinculación. Se conservan el plan y los entrenamientos y el entrenador pierde el acceso. Al terminar la vinculación (por cualquiera de las partes o por la baja de una cuenta), el plan en curso pasa a ser **finalizado**: queda en el historial del alumno y ya no cuenta como vigente. Un nuevo entrenador no hereda el plan anterior y puede crearle uno nuevo.
+- **RN-07** Un alumno tiene como máximo un plan vigente, creado y asignado por su entrenador. Un plan es vigente si no fue eliminado, no venció y no fue finalizado. Un plan vencido, finalizado o eliminado no impide crear uno nuevo y se conserva como histórico. Un plan vencido ya no se modifica (ni el plan, ni su rutina, ni sus ejercicios): solo se consulta o se elimina.
+- **RN-08** La fecha de inicio del plan la define el alumno. Debe ser la fecha actual o una futura, y puede cambiarla mientras no haya registrado ningún entrenamiento. No se pueden registrar entrenamientos antes de esa fecha: hasta entonces el botón de registrar se muestra deshabilitado con la fecha de inicio. El plan vence 2 meses después de esa fecha.
 - **RN-09** El alumno decide la cantidad de días de su rutina semanal, entre 2 y 6. No hay programas.
 - **RN-10** Cada ejercicio de la rutina prescribe series (1 a 5), repeticiones (0 a 20) o duración (5 a 60 segundos), descanso entre series (30 segundos a 5 minutos) y, de forma opcional, RIR (0 a 8). El entrenador elige, para cada ejercicio de la rutina, si se mide por repeticiones o por duración: el catálogo no lo indica. El descanso lo define el plan y no lo carga el alumno. Los ejercicios salen del catálogo, que lo carga el sistema (con nombre, parte del cuerpo, equipamiento, músculo objetivo y una breve descripción) y es de solo lectura: ningún usuario lo modifica desde la aplicación.
 - **RN-11** Un entrenamiento registra, por serie, repeticiones o duración, peso (0 a 300 kg) y RIR realizados, para un día de la rutina del plan vigente. Se guarda ejercicio por ejercicio: el primer ejercicio guardado crea el entrenamiento de ese día de la rutina en la fecha de hoy, los siguientes se suman a él y volver a guardar un ejercicio reemplaza sus series. Los rangos de series, repeticiones y RIR valen tanto para lo prescrito como para lo realizado. El peso y el RIR son opcionales en los dos casos: una serie sin RIR no cuenta en el RIR promedio y una serie sin peso no cuenta en el peso máximo, la 1RM ni los récords. Una serie con 0 repeticiones cuenta en las series totales y en el cumplimiento, pero no en el peso máximo, la 1RM ni los récords, porque el peso no se levantó. No hay cronómetro.
@@ -38,10 +38,10 @@ IDs retirados en la v9 (no se reutilizan): US-11, US-12, US-13 y US-14 (el catá
 - **RN-13** Un día de entrenamiento se cuenta cuando el alumno asiste, es decir, cuando registra un entrenamiento. Si registra más de un entrenamiento el mismo día calendario, cuenta como un solo día de asistencia.
 - **RN-14** Eliminar un plan es una baja lógica. Se conservan los entrenamientos y lo necesario para las métricas.
 - **RN-15** Las alertas de vencimiento son avisos dentro de la app, sin mails.
-- **RN-16** Una alerta se genera 7 días antes del vencimiento del plan, aunque el usuario no tenga la sesión iniciada, para el alumno y para su entrenador. Se muestra cuando el usuario ingresa a la aplicación y permanece hasta que se renueve el plan, es decir, hasta que el entrenador cree uno nuevo. Cuando el plan vence se genera un nuevo aviso.
+- **RN-16** Una alerta se genera 7 días antes del vencimiento del plan, aunque el usuario no tenga la sesión iniciada, para el alumno y para su entrenador. Se muestra cuando el usuario ingresa a la aplicación y permanece hasta que se renueve el plan, es decir, hasta que el entrenador cree uno nuevo. Cuando el plan vence se genera un nuevo aviso de vencido, que reemplaza al de "por vencer" del mismo plan. Las fechas (hoy, vencimiento y alertas) se calculan con la hora de Argentina.
 - **RN-17** Un usuario dado de baja no puede iniciar sesión. Si se da de alta con un correo que ya perteneció a una cuenta dada de baja, se reactiva esa misma cuenta con su historial.
-- **RN-18** El alumno conserva el acceso a su historial y a sus planes anteriores, incluso los de entrenadores anteriores.
-- **RN-19** La contraseña inicial de un alumno o entrenador es su DNI y debe cambiarla antes de usar el sistema. Después puede cambiarla cuando quiera y recuperarla por correo si la olvida, con un enlace que vale 1 hora y se usa una sola vez. La contraseña nueva debe tener al menos 8 caracteres.
+- **RN-18** El alumno conserva el acceso a su historial y a sus planes anteriores, incluso los de entrenadores anteriores, y puede abrir la rutina de cada plan anterior para consultarla.
+- **RN-19** La contraseña inicial de un alumno o entrenador es su DNI y debe cambiarla antes de usar el sistema. Después puede cambiarla cuando quiera y recuperarla por correo si la olvida, con un enlace que vale 1 hora y se usa una sola vez. La contraseña nueva debe tener entre 8 y 128 caracteres, sin espacios.
 - **RN-20** Los ejercicios por tiempo se prescriben y registran con duración y RIR opcional, sin peso. Cuentan en series totales, RIR promedio y cumplimiento (duración realizada / prescrita), y no en peso máximo, 1RM, repeticiones totales ni récords personales.
 
 - **RN-21** El horario de un entrenador se elige entre mañana, tarde y noche, uno o varios turnos, y es opcional. Un entrenador sin turnos elegidos se muestra sin horario.
@@ -772,6 +772,7 @@ Escenario: Alumno sin entrenador consulta sus planes anteriores
   Dado un alumno sin entrenador que tuvo planes con entrenadores anteriores
   Cuando consulta sus planes anteriores
   Entonces ve sus planes anteriores con su rutina
+  Y puede abrir cada rutina para ver sus ejercicios por día, sin modificarla
 ```
 
 ## 6. Entrenamientos y métricas
@@ -922,7 +923,7 @@ Como entrenador, quiero consultar los entrenamientos de mis alumnos, para hacer 
 Escenario: Alumno vinculado
   Dado un entrenador con un alumno vinculado con entrenamientos registrados
   Cuando consulta los entrenamientos del alumno
-  Entonces ve su historial
+  Entonces ve su historial, solo con los entrenamientos de los planes que creó ese entrenador
 
 Escenario: Alumno no vinculado
   Dado un alumno que no está vinculado al entrenador
@@ -935,8 +936,8 @@ Como entrenador, quiero consultar las métricas de mis alumnos, para evaluar su 
 ```gherkin
 Escenario: Alumno vinculado
   Dado un entrenador con un alumno vinculado con entrenamientos registrados
-  Cuando consulta las métricas del alumno
-  Entonces ve las mismas métricas que ve el alumno
+  Cuando consulta las métricas del alumno, desde su ficha o desde "Ver métricas" en la lista de alumnos
+  Entonces ve las mismas métricas que ve el alumno, calculadas solo con los entrenamientos de los planes que creó ese entrenador
 
 Escenario: Alumno no vinculado
   Dado un alumno que no está vinculado al entrenador
@@ -1027,8 +1028,8 @@ Nota de diseño: la generación de alertas puede implementarse con el patrón St
 | 4 | Repeticiones totales | Σ repeticiones realizadas | Alumno, entrenador |
 | 5 | Series totales | Cantidad de series realizadas | Alumno, entrenador |
 | 6 | RIR promedio | Promedio por ejercicio y por entrenamiento, solo de las series con RIR cargado | Alumno, entrenador |
-| 7 | Cumplimiento del plan | Series y reps realizadas / prescritas × 100 | Alumno, entrenador |
-| 8 | Asistencia semanal | Días con al menos un entrenamiento por semana vs. días de la rutina | Alumno, entrenador |
+| 7 | Cumplimiento del plan | Σ realizado / Σ prescrito × 100, en repeticiones o segundos. Cada ejercicio aporta como máximo lo prescrito (tope 100 %) y los ejercicios del día de la rutina que no se registraron suman lo prescrito con 0 realizado | Alumno, entrenador |
+| 8 | Asistencia semanal | Días con al menos un entrenamiento por semana vs. días de la rutina; las semanas sin entrenamientos, desde la primera hasta la actual, aparecen con 0 | Alumno, entrenador |
 | 9 | Récords personales (PRs) | Nuevo máximo de peso o de 1RM estimada | Alumno, entrenador |
 | 10 | Alumnos activos | Cantidad de alumnos con cuenta activa | Admin |
 | 11 | Vinculaciones activas | Cantidad de vinculaciones vigentes | Admin |
@@ -1080,19 +1081,20 @@ Los ejercicios por tiempo solo cuentan en las métricas 5 (series totales), 6 (R
 | US-03, US-07 | RN-03, RN-17, RN-19 |
 | US-04, US-05, US-08, US-09 | RN-03 |
 | US-03, US-05, US-07, US-09 | RN-23 |
-| US-06 | RN-03, RN-06 |
-| US-10 | RN-03, RN-04 |
+| US-06 | RN-03, RN-06, RN-22 |
+| US-10 | RN-03, RN-04, RN-06, RN-22 |
+| US-07, US-09, US-16 | RN-21 |
 | US-49 | RN-10 |
 | US-15 | RN-02, RN-03 |
 | US-16, US-17, US-18, US-19, US-20, US-21 | RN-01, RN-02 |
 | US-21 | RN-24 |
-| US-23, US-24 | RN-05, RN-06 |
+| US-23, US-24 | RN-05, RN-06, RN-07 |
 | US-25 | RN-05 |
 | US-26 | RN-05, RN-07 |
 | US-27 | RN-05 |
-| US-28 | RN-07 |
+| US-28, US-30, US-31, US-32, US-33, US-34, US-35 | RN-07 |
 | US-29 | RN-14 |
-| US-45 | RN-08 |
+| US-45, US-37 | RN-08 |
 | US-46 | RN-09 |
 | US-30, US-31, US-32 | RN-09 |
 | US-33, US-34, US-35 | RN-10, RN-20 |
@@ -1102,6 +1104,8 @@ Los ejercicios por tiempo solo cuentan en las métricas 5 (series totales), 6 (R
 | US-39 | RN-14, RN-18 |
 | US-40, US-41, US-42 | RN-05, RN-11, RN-20 |
 | US-43, US-44 | RN-08, RN-15, RN-16 |
+
+**Nota sobre la migración 0007.** Es la única que borra datos físicamente: elimina los planes creados antes de que existiera el entrenador del plan y que quedaron sin entrenador y **sin entrenamientos**. Ningún entrenador podía gestionarlos ni el alumno podía usarlos, así que no eran historial (RN-14 protege los entrenamientos y lo necesario para las métricas, y esos planes no tenían). Los planes con entrenamientos se conservan.
 
 ## 11. Decisiones pendientes
 

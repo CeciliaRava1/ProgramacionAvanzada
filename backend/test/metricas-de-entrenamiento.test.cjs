@@ -120,6 +120,23 @@ test('el cumplimiento es nulo si no hay nada prescrito', async () => {
   assert.equal(calcularCumplimiento([entrenamiento(1, '2026-12-07', 3, [porRepeticiones(100, 'Sentadilla', 3, 4, [serie(4, 60, 2), serie(4, 60, 2)])])]), 66.7);
 });
 
+test('métrica 7: los ejercicios del día que no se registraron suman a lo prescrito con cero realizado', async () => {
+  const { calcularCumplimiento, prescritoSinRegistrar } = await import('../dist/entrenamientos/dominio/cumplimiento-del-plan.js');
+  const rutina = [
+    { id: 10, planId: 4, dia: 1, tipoDeMedicion: 'repeticiones', cantidadDeSeries: 3, repeticionesRecomendadas: 10, duracionRecomendadaEnSegundos: null },
+    { id: 11, planId: 4, dia: 1, tipoDeMedicion: 'duracion', cantidadDeSeries: 2, repeticionesRecomendadas: null, duracionRecomendadaEnSegundos: 30 },
+    { id: 12, planId: 4, dia: 2, tipoDeMedicion: 'repeticiones', cantidadDeSeries: 3, repeticionesRecomendadas: 10, duracionRecomendadaEnSegundos: null },
+    { id: 13, planId: 9, dia: 1, tipoDeMedicion: 'repeticiones', cantidadDeSeries: 5, repeticionesRecomendadas: 5, duracionRecomendadaEnSegundos: null },
+  ];
+  const registrado = { ejercicioDeRutinaId: 10 };
+  // Del día 1 del plan 4 se registró el 10: falta el 11 (2 × 30 s). Los otros días y planes no cuentan.
+  assert.equal(prescritoSinRegistrar([{ planId: 4, dia: 1, ejercicios: [registrado] }], rutina), 60);
+  // Un registro anterior al guardado por ejercicio no dice de qué ejercicio salió: no suma faltantes.
+  assert.equal(prescritoSinRegistrar([{ planId: 4, dia: 1, ejercicios: [{ ejercicioDeRutinaId: null }] }], rutina), 0);
+  // 8 + 8 realizado de 2 × 8 prescrito, más 16 sin registrar: 16 / 32 = 50 %.
+  assert.equal(calcularCumplimiento([entrenamiento(1, '2026-12-07', 3, [porRepeticiones(100, 'Sentadilla', 2, 8, [serie(8, 60, 2), serie(8, 60, 2)])])], 16), 50);
+});
+
 test('la asistencia agrupa días distintos por semana de lunes a domingo y toma los días del plan', async () => {
   const { calcularAsistenciaSemanal, lunesDeLaSemana } = await import('../dist/entrenamientos/dominio/asistencia-semanal.js');
   assert.equal(lunesDeLaSemana('2026-12-14'), '2026-12-14');
@@ -134,6 +151,17 @@ test('la asistencia agrupa días distintos por semana de lunes a domingo y toma 
   assert.deepEqual(calcularAsistenciaSemanal([entrenamiento(1, '2027-01-01', null, []), entrenamiento(2, '2026-12-28', null, [])]), [
     { semana: '2026-12-28', diasConEntrenamiento: 2, diasDeRutina: null },
   ]);
+});
+
+test('métrica 8: las semanas sin entrenamientos hasta hoy aparecen con 0 días', async () => {
+  const { calcularAsistenciaSemanal } = await import('../dist/entrenamientos/dominio/asistencia-semanal.js');
+  assert.deepEqual(calcularAsistenciaSemanal([entrenamiento(1, '2026-11-30', 3, []), entrenamiento(2, '2026-12-16', null, [])], '2026-12-24'), [
+    { semana: '2026-11-30', diasConEntrenamiento: 1, diasDeRutina: 3 },
+    { semana: '2026-12-07', diasConEntrenamiento: 0, diasDeRutina: 3 },
+    { semana: '2026-12-14', diasConEntrenamiento: 1, diasDeRutina: null },
+    { semana: '2026-12-21', diasConEntrenamiento: 0, diasDeRutina: 3 },
+  ]);
+  assert.deepEqual(calcularAsistenciaSemanal([], '2026-12-24'), []);
 });
 
 test('los promedios y porcentajes se redondean a un decimal y los kilos a dos', async () => {

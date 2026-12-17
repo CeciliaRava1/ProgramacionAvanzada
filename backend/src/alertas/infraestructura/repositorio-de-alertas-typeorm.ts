@@ -10,7 +10,7 @@ export class RepositorioDeAlertasTypeOrm extends RepositorioDeAlertas {
     return this.baseDeDatos.query(`
       SELECT p.id, p.alumno_id AS alumnoId, p.entrenador_id AS entrenadorId, p.fecha_de_inicio AS fechaDeInicio
       FROM planes_de_entrenamiento p JOIN usuarios u ON u.id = p.alumno_id
-      WHERE p.fecha_baja IS NULL AND u.fecha_baja IS NULL
+      WHERE p.fecha_baja IS NULL AND p.fecha_de_finalizacion IS NULL AND u.fecha_baja IS NULL
     `);
   }
 
@@ -32,7 +32,7 @@ export class RepositorioDeAlertasTypeOrm extends RepositorioDeAlertas {
       FROM alertas_de_vencimiento a
       JOIN planes_de_entrenamiento p ON p.id = a.plan_id
       JOIN usuarios al ON al.id = a.alumno_id
-      WHERE a.usuario_id = ? AND p.fecha_baja IS NULL AND p.fecha_de_inicio IS NOT NULL
+      WHERE a.usuario_id = ? AND p.fecha_baja IS NULL AND p.fecha_de_finalizacion IS NULL AND p.fecha_de_inicio IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM planes_de_entrenamiento nuevo
           WHERE nuevo.alumno_id = p.alumno_id AND nuevo.fecha_baja IS NULL AND nuevo.id > p.id

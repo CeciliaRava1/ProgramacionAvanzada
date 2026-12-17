@@ -3,9 +3,13 @@ import { guardarFechaDeInicio, ErrorDePlanificacion } from './planificacion-del-
 import { hoyComoFecha, validarFechaDeInicio } from './fechas-del-plan.ts';
 import { CampoDeFecha } from '../interfaz/CampoDeFecha.tsx';
 
-/** US-45: el alumno define la fecha de inicio de su plan cuando todavía no la tiene. */
-export function FormularioDeFechaDeInicio({ alGuardar }: { alGuardar: () => void }) {
-  const [fecha, setFecha] = useState(''),
+/** US-45: el alumno define la fecha de inicio de su plan, o la cambia mientras no haya registrado entrenamientos. */
+export function FormularioDeFechaDeInicio({ alGuardar, valorInicial = '', alCancelar }: {
+  alGuardar: () => void;
+  valorInicial?: string;
+  alCancelar?: () => void;
+}) {
+  const [fecha, setFecha] = useState(valorInicial),
     [error, setError] = useState(''),
     [mensaje, setMensaje] = useState(''),
     [guardando, setGuardando] = useState(false);
@@ -79,6 +83,7 @@ export function FormularioDeFechaDeInicio({ alGuardar }: { alGuardar: () => void
     {mensaje && <p role="alert" className="notice text-danger">{mensaje}</p>}
     <div className="form-actions en-linea">
       <button type="submit" className="primary" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar fecha de inicio'}</button>
+      {alCancelar && <button type="button" className="secondary" disabled={guardando} onClick={alCancelar}>Cancelar</button>}
     </div>
   </form>;
 }

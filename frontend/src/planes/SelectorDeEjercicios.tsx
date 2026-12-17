@@ -101,7 +101,7 @@ export function SelectorDeEjercicios({ activo, deshabilitado, alElegir }: {
           <button type="button" className="fila-de-catalogo" disabled={noDisponible} onClick={() => alElegir(ejercicio)}>
             <span className="row-copy">
               <span className="row-title">{ejercicio.nombre}</span>
-              <span className="row-meta">{ejercicio.musculoObjetivo} · {ejercicio.equipamiento}</span>
+              <span className="row-meta">{ejercicio.parteDelCuerpo} · {ejercicio.musculoObjetivo} · {ejercicio.equipamiento}</span>
             </span>
             <span className="agregar-del-catalogo"><Icono nombre="mas" /></span>
           </button>

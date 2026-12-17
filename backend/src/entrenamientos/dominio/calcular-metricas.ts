@@ -13,7 +13,7 @@ function metricasPorEntrenamiento(entrenamientos: readonly EntrenamientoParaMetr
 }
 
 /** Métricas de entrenamiento del alumno (sección 8, US-40 y US-42). Sin entrenamientos, todo queda en cero o vacío. */
-export function calcularMetricas(entrenamientos: readonly EntrenamientoParaMetricas[]): Metricas {
+export function calcularMetricas(entrenamientos: readonly EntrenamientoParaMetricas[], sinRegistrar = 0, hoy?: string): Metricas {
   const ejercicios = entrenamientos.flatMap((entrenamiento) => entrenamiento.ejercicios);
   const series = ejercicios.flatMap((ejercicio) => ejercicio.series);
   // RN-20: las repeticiones totales no incluyen los ejercicios por tiempo.
@@ -26,9 +26,9 @@ export function calcularMetricas(entrenamientos: readonly EntrenamientoParaMetri
     seriesTotales: series.length,
     repeticionesTotales,
     rirPromedio: promediar(series.map((serie) => serie.rir)),
-    cumplimientoPorcentaje: calcularCumplimiento(entrenamientos),
+    cumplimientoPorcentaje: calcularCumplimiento(entrenamientos, sinRegistrar),
     porEjercicio: calcularMetricasPorEjercicio(entrenamientos),
     porEntrenamiento: metricasPorEntrenamiento(entrenamientos),
-    asistenciaSemanal: calcularAsistenciaSemanal(entrenamientos),
+    asistenciaSemanal: calcularAsistenciaSemanal(entrenamientos, hoy),
   };
 }
