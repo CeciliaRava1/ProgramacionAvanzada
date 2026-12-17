@@ -17,7 +17,7 @@ test('acepta solo fechas YYYY-MM-DD que existen en el calendario', () => {
 test('la fecha de inicio debe ser hoy o futura y válida', () => {
   assert.equal(validarFechaDeInicio('2026-12-16', hoy), null);
   assert.equal(validarFechaDeInicio('2027-03-12', hoy), null);
-  assert.equal(validarFechaDeInicio('2026-12-15', hoy), 'La fecha debe ser hoy o una fecha futura.');
+  assert.equal(validarFechaDeInicio('2026-12-15', hoy), 'Elegí hoy o una fecha futura.');
   assert.equal(validarFechaDeInicio('2027-02-30', hoy), 'Ingresá una fecha válida.');
   assert.equal(validarFechaDeInicio('', hoy), 'Ingresá una fecha válida.');
 });
@@ -58,8 +58,8 @@ test('no envía una fecha de inicio inválida o pasada', async (t) => {
 });
 
 test('muestra el error de erroresDeCampo junto al campo de la fecha', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ erroresDeCampo: { fechaDeInicio: 'La fecha debe ser hoy o una fecha futura.' } }, { status: 400 }));
-  await assert.rejects(guardarFechaDeInicio('2099-01-10', t.signal), (error) => error.estado === 400 && error.campos.fechaDeInicio === 'La fecha debe ser hoy o una fecha futura.' && error.message === error.campos.fechaDeInicio);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ erroresDeCampo: { fechaDeInicio: 'Elegí hoy o una fecha futura.' } }, { status: 400 }));
+  await assert.rejects(guardarFechaDeInicio('2099-01-10', t.signal), (error) => error.estado === 400 && error.campos.fechaDeInicio === 'Elegí hoy o una fecha futura.' && error.message === error.campos.fechaDeInicio);
 });
 
 test('un 400 sin mensaje útil o un 409 no muestran detalles internos', async (t) => {
