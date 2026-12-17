@@ -96,12 +96,21 @@ test('modificar muestra los errores de campo conocidos y mensajes por estado sin
     assert.deepEqual(error.erroresDeCampo, { correo: 'Correo inválido.' });
     return true;
   });
-  for (const [estado, mensaje] of [[404, /ya no está disponible/], [409, /Ya existe una cuenta con ese correo o la cuenta fue dada de baja/], [403, /No tenés permiso/]]) {
+  for (const [estado, mensaje] of [[404, /ya no está disponible/], [409, /La cuenta fue dada de baja/], [403, /No tenés permiso/]]) {
     t.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'SQL' }, { status: estado }));
     await assert.rejects(modificarCuenta('alumnos', 1, entrada, t.signal), (error) => mensaje.test(error.message) && !error.message.includes('SQL'));
   }
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Sin conexión'); });
   await assert.rejects(modificarCuenta('alumnos', 1, entrada, t.signal), /No se pudo confirmar la operación/);
+});
+
+test('US-05/US-09: un 409 por correo repetido se muestra en el campo correo', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ message: 'SQL', erroresDeCampo: { correo: 'SQL' } }, { status: 409 }));
+  await assert.rejects(modificarCuenta('alumnos', 1, entrada, t.signal), (error) => {
+    assert.equal(error.message, 'Ya existe una cuenta con ese correo electrónico.');
+    assert.deepEqual(error.erroresDeCampo, { correo: 'Ya existe una cuenta con ese correo electrónico.' });
+    return true;
+  });
 });
 
 test('dar de baja usa DELETE sobre la cuenta y espera 204', async (t) => {

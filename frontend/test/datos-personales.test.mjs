@@ -4,11 +4,11 @@ import { errorDeDni, errorDeFechaDeNacimiento, FECHA_MINIMA_DE_NACIMIENTO } from
 
 const HOY = '2026-12-16';
 
-test('el DNI acepta 7 u 8 dígitos y rechaza cualquier otro formato', () => {
-  for (const dni of ['1234567', '12345678', '00000001']) {
+test('el DNI acepta 7 u 8 dígitos y rechaza cualquier otro formato (los espacios de los extremos se ignoran, como en el backend)', () => {
+  for (const dni of ['1234567', '12345678', '00000001', ' 12345678', '12345678 ']) {
     assert.equal(errorDeDni(dni), null, dni);
   }
-  for (const dni of ['', '123456', '123456789', '12.345.678', '1234567A', 'ABCDEFGH', ' 12345678', '12345678 ', '1234 5678', '-1234567']) {
+  for (const dni of ['', '123456', '123456789', '12.345.678', '1234567A', 'ABCDEFGH', '1234 5678', '-1234567']) {
     assert.match(errorDeDni(dni), /7 u 8 dígitos/, dni);
   }
 });
