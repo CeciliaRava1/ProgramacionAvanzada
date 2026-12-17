@@ -8,7 +8,8 @@ export function PanelDeHistorialDelAlumno({ alVolver }: { alVolver: () => void }
   const [planes, setPlanes] = useState<PlanHistorico[] | null>(null);
   const [cargando, setCargando] = useState(true),
     [error, setError] = useState(''),
-    [intento, setIntento] = useState(0);
+    [intento, setIntento] = useState(0),
+    [rutinaAbierta, setRutinaAbierta] = useState<number | null>(null);
 
   useEffect(() => {
     const controlador = new AbortController();
@@ -48,7 +49,7 @@ export function PanelDeHistorialDelAlumno({ alVolver }: { alVolver: () => void }
       <div className="empty"><p>Todavía no tenés planes anteriores.</p></div>}
     {!cargando && !error && planes !== null && planes.length > 0 &&
       <ul className="list" aria-label="Planes anteriores">
-        {planes.map(plan => <li key={plan.id}><TarjetaDePlanHistorico plan={plan} /></li>)}
+        {planes.map(plan => <li key={plan.id}><TarjetaDePlanHistorico plan={plan} rutinaAbierta={rutinaAbierta} alAbrirRutina={setRutinaAbierta} /></li>)}
       </ul>}
   </section>;
 }

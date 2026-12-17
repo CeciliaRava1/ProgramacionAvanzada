@@ -77,6 +77,19 @@ export class PlanificacionDelAlumno {
     const planificacion = await this.obtener(alumnoId);
     const rutina = planificacion.rutinas.find((elemento) => elemento.id === rutinaId);
     if (!rutina) throw new RutinaNoEncontradaError();
+    return this.conEjercicios(rutina);
+  }
+
+  /** RN-18: una rutina de cualquier plan propio (vigente, vencido, finalizado o eliminado), solo para consulta. */
+  async obtenerRutinaDelHistorial(alumnoId: number, rutinaId: number) {
+    const planes = await this.planes.buscarPorAlumno(alumnoId);
+    const rutina = (await this.rutinas.buscarPorPlanes(planes.map((plan) => plan.id))).find((elemento) => elemento.id === rutinaId);
+    if (!rutina) throw new RutinaNoEncontradaError();
+    return this.conEjercicios(rutinaPublica(rutina));
+  }
+
+  private async conEjercicios(rutina: RutinaGuardada) {
+    const rutinaId = rutina.id;
     const ejercicios = (await this.ejerciciosDeRutina.listar(rutinaId)).map(({
       id, rutinaId: idDeRutina, ejercicioId, dia, cantidadDeSeries, tipoDeMedicion, repeticionesRecomendadas, duracionRecomendadaEnSegundos,
       pesoRecomendadoKg, descansoEnSegundos, rirRecomendado, ejercicio,

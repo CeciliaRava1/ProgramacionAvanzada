@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { consultarPlanificacion, consultarRutinaDelAlumno } from '../src/planes/planificacion-del-alumno.ts';
+import { consultarPlanificacion, consultarRutinaDelAlumno, consultarRutinaDelHistorial } from '../src/planes/planificacion-del-alumno.ts';
 import { resumenDeEjercicioDeRutina } from '../src/planes/ejercicios-de-rutina.ts';
 
 const plan = { id: 3, alumnoId: 2, nombre: 'Plan inicial', objetivo: 'Mejorar la fuerza.', fechaDeInicio: '2027-01-10', vencimiento: '2027-03-10', diasPorSemana: 3, entrenadorId: 8 };
@@ -96,4 +96,15 @@ test('un fallo de conexión o una respuesta inválida no se presenta como planif
   await assert.rejects(consultarPlanificacion(2, t.signal), /respuesta del servidor no es válida/);
   t.mock.method(globalThis, 'fetch', async () => Response.json(planificacion, { status: 201 }));
   await assert.rejects(consultarPlanificacion(2, t.signal), /respuesta del servidor no es válida/);
+});
+
+test('RN-18: consulta una rutina de un plan anterior por la ruta del historial', async t => {
+  const vista = { rutina, ejercicios: [elemento] };
+  const simulacro = t.mock.method(globalThis, 'fetch', async () => Response.json(vista));
+  assert.deepEqual(await consultarRutinaDelHistorial(5, 3, t.signal), vista);
+  const [url, opciones] = simulacro.mock.calls[0].arguments;
+  assert.equal(url, 'http://127.0.0.1:3000/usuarios/mi-planificacion/historial/rutinas/5');
+  assert.equal(opciones.method, 'GET');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ rutina: { ...rutina, planId: 9 }, ejercicios: [] }));
+  await assert.rejects(consultarRutinaDelHistorial(5, 3, t.signal), /no es válida/);
 });

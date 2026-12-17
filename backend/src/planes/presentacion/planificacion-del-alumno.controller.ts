@@ -38,6 +38,14 @@ export class PlanificacionDelAlumnoController {
     return this.ejecutar(() => this.planificacion.historial(peticion.session.usuarioId!));
   }
 
+  @Get('historial/rutinas/:rutinaId')
+  @RequerirRol('alumno')
+  obtenerRutinaDelHistorial(@Param('rutinaId') rutinaIdCrudo: string, @Req() peticion: Request) {
+    const rutinaId = leerIdentificadorDeRuta(rutinaIdCrudo);
+
+    return this.ejecutar(() => this.planificacion.obtenerRutinaDelHistorial(peticion.session.usuarioId!, rutinaId));
+  }
+
   @Put('fecha-de-inicio')
   @HttpCode(204)
   @RequerirRol('alumno')
