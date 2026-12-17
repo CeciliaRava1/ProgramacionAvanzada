@@ -6,7 +6,7 @@ import type { Request } from 'express';
 import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
 import { RequerirRol, GuardiaDeRol } from '../../usuarios/presentacion/guardia-de-rol.js';
 import { AccesoAPlanDenegadoError, GestionarPlanes } from '../aplicacion/gestionar-planes.js';
-import { DatosDePlanInvalidosError, PlanNoEncontradoError, PlanYaExisteError, type DatosDePlan } from '../dominio/plan-de-entrenamiento.js';
+import { DatosDePlanInvalidosError, PlanNoEncontradoError, PlanVencidoError, PlanYaExisteError, type DatosDePlan } from '../dominio/plan-de-entrenamiento.js';
 
 function leerDatosDePlan(cuerpo: unknown): DatosDePlan {
   if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo)) {
@@ -75,6 +75,7 @@ export class PlanesController {
       return await accion();
     } catch (error: unknown) {
       if (error instanceof AccesoAPlanDenegadoError) throw new ForbiddenException(error.message);
+      if (error instanceof PlanVencidoError) throw new ConflictException(error.message);
       if (error instanceof PlanNoEncontradoError) throw new NotFoundException(error.message);
       if (error instanceof PlanYaExisteError) throw new ConflictException(error.message);
       if (error instanceof DatosDePlanInvalidosError) throw new BadRequestException({ message: error.message, erroresDeCampo: error.erroresDeCampo });

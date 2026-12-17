@@ -18,6 +18,7 @@ export class GestionarEjerciciosDeRutina {
   }
 
   async agregar(entrenadorId: number, alumnoId: number, planId: number, rutinaId: number, ejercicioId: number, datos: DatosDeEjercicioDeRutina) {
+    await this.rutinas.exigirPlanEditable(entrenadorId, alumnoId, planId);
     const rutina = await this.autorizar(entrenadorId, alumnoId, planId, rutinaId);
     const validados = validarEjercicioDeRutina(datos, rutina.diasDeEntrenamiento);
     if (!await this.catalogo.buscarPorId(ejercicioId)) throw new EjercicioNoEncontradoError();
@@ -25,6 +26,7 @@ export class GestionarEjerciciosDeRutina {
   }
 
   async modificar(entrenadorId: number, alumnoId: number, planId: number, rutinaId: number, id: number, datos: DatosDeEjercicioDeRutina) {
+    await this.rutinas.exigirPlanEditable(entrenadorId, alumnoId, planId);
     const rutina = await this.autorizar(entrenadorId, alumnoId, planId, rutinaId);
     const guardado = await this.ejerciciosDeRutina.modificar(rutinaId, id, validarEjercicioDeRutina(datos, rutina.diasDeEntrenamiento));
     if (!guardado) throw new EjercicioNoEncontradoError();
@@ -32,6 +34,7 @@ export class GestionarEjerciciosDeRutina {
   }
 
   async eliminar(entrenadorId: number, alumnoId: number, planId: number, rutinaId: number, id: number) {
+    await this.rutinas.exigirPlanEditable(entrenadorId, alumnoId, planId);
     await this.autorizar(entrenadorId, alumnoId, planId, rutinaId);
     if (!await this.ejerciciosDeRutina.eliminar(rutinaId, id)) throw new EjercicioNoEncontradoError();
   }

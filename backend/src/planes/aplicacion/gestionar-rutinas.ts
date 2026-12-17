@@ -20,7 +20,7 @@ export class GestionarRutinas {
 
   /** US-30: la rutina nace con los días que el alumno eligió; un plan tiene una sola rutina. */
   async crear(entrenadorId: number, alumnoId: number, planId: number, datos: DatosDeRutina): Promise<RutinaGuardada> {
-    await this.autorizar(entrenadorId, alumnoId, planId);
+    await this.autorizarEdicion(entrenadorId, alumnoId, planId);
     // Primero los datos (400) y después las reglas del plan (409).
     const validos = normalizarDatosDeRutina(datos);
     const guardada = await this.rutinas.conPlan(planId, async (transaccion) => {
@@ -32,7 +32,7 @@ export class GestionarRutinas {
   }
 
   async modificar(entrenadorId: number, alumnoId: number, planId: number, id: number, datos: DatosDeRutina): Promise<RutinaGuardada> {
-    await this.autorizar(entrenadorId, alumnoId, planId);
+    await this.autorizarEdicion(entrenadorId, alumnoId, planId);
     const { nombre, descripcion } = normalizarDatosDeRutina(datos);
     const guardada = await this.rutinas.modificar(id, planId, { nombre, descripcion });
     if (!guardada) throw new RutinaNoEncontradaError();
@@ -41,7 +41,7 @@ export class GestionarRutinas {
 
   /** US-31: iguala los días de la rutina a los que el alumno eligió en su plan, sin tocar los entrenamientos. */
   async ajustarDias(entrenadorId: number, alumnoId: number, planId: number, id: number): Promise<RutinaGuardada> {
-    await this.autorizar(entrenadorId, alumnoId, planId);
+    await this.autorizarEdicion(entrenadorId, alumnoId, planId);
     const ajustada = await this.rutinas.conPlan(planId, async (transaccion) => {
       if (!(await transaccion.buscarRutinas()).some((rutina) => rutina.id === id)) throw new RutinaNoEncontradaError();
       const dias = exigirDiasDelPlan(await transaccion.buscarDiasDelPlan());
@@ -54,11 +54,20 @@ export class GestionarRutinas {
 
   /** US-32: quita la rutina y sus ejercicios; el plan y los entrenamientos se conservan. */
   async eliminar(entrenadorId: number, alumnoId: number, planId: number, id: number): Promise<void> {
-    await this.autorizar(entrenadorId, alumnoId, planId);
+    await this.autorizarEdicion(entrenadorId, alumnoId, planId);
     if (!await this.rutinas.eliminar(id, planId)) throw new RutinaNoEncontradaError();
   }
 
   private async autorizar(entrenadorId: number, alumnoId: number, planId: number): Promise<void> {
     await this.planes.acceder(entrenadorId, alumnoId, planId);
+  }
+
+  private async autorizarEdicion(entrenadorId: number, alumnoId: number, planId: number): Promise<void> {
+    await this.exigirPlanEditable(entrenadorId, alumnoId, planId);
+  }
+
+  /** Lo usan también los ejercicios de la rutina: con el plan vencido no se agregan, cambian ni quitan. */
+  async exigirPlanEditable(entrenadorId: number, alumnoId: number, planId: number): Promise<void> {
+    await this.planes.accederParaEditar(entrenadorId, alumnoId, planId);
   }
 }

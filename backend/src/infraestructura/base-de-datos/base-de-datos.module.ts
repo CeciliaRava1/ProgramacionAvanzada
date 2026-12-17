@@ -25,6 +25,7 @@ import { CrearAlertas1792900000006 } from './migraciones/1792900000006-crear-ale
 import { EliminarPlanesSinEntrenador1792900000007 } from './migraciones/1792900000007-eliminar-planes-sin-entrenador.js';
 import { PermitirCeroRepeticionesYRirOpcional1792900000008 } from './migraciones/1792900000008-permitir-cero-repeticiones-y-rir-opcional.js';
 import { GuardarEntrenamientoPorEjercicio1792900000009 } from './migraciones/1792900000009-guardar-entrenamiento-por-ejercicio.js';
+import { FinalizarPlanesAlTerminarLaVinculacion1792900000010 } from './migraciones/1792900000010-finalizar-planes-al-terminar-la-vinculacion.js';
 import {
   EsquemaDeEjercicioDeEntrenamiento, EsquemaDeEntrenamiento, EsquemaDeSerieDeEntrenamiento,
 } from '../../entrenamientos/infraestructura/repositorio-de-entrenamientos-typeorm.js';
@@ -64,7 +65,7 @@ export function validarEntornoDeBaseDeDatos(
         username: config.getOrThrow<string>('MYSQL_USER'),
         password: config.getOrThrow<string>('MYSQL_PASSWORD'),
         entities: [EsquemaDeUsuario, EsquemaDeSesion, EsquemaDeSolicitud, EsquemaDeVinculacion, EsquemaDePlan, EsquemaDeRutina, EsquemaDeEjercicio, EsquemaDeEjercicioDeRutina, EsquemaDeEntrenamiento, EsquemaDeEjercicioDeEntrenamiento, EsquemaDeSerieDeEntrenamiento],
-        migrations: [CrearUsuarios1792713600000, CrearSesiones1792713600001, CrearSolicitudesYVinculaciones1792800000001, CrearPlanesDeEntrenamiento1792800000002, CrearRutinas1792800000003, CrearEjercicios1792800000004, CrearRecuperacionesDeContrasena1792900000000, AmpliarCuentas1792900000001, AmpliarEjerciciosDeRutina1792900000002, AmpliarPlanes1792900000003, AmpliarRutinas1792900000004, CrearEntrenamientos1792900000005, CrearAlertas1792900000006, EliminarPlanesSinEntrenador1792900000007, PermitirCeroRepeticionesYRirOpcional1792900000008, GuardarEntrenamientoPorEjercicio1792900000009],
+        migrations: [CrearUsuarios1792713600000, CrearSesiones1792713600001, CrearSolicitudesYVinculaciones1792800000001, CrearPlanesDeEntrenamiento1792800000002, CrearRutinas1792800000003, CrearEjercicios1792800000004, CrearRecuperacionesDeContrasena1792900000000, AmpliarCuentas1792900000001, AmpliarEjerciciosDeRutina1792900000002, AmpliarPlanes1792900000003, AmpliarRutinas1792900000004, CrearEntrenamientos1792900000005, CrearAlertas1792900000006, EliminarPlanesSinEntrenador1792900000007, PermitirCeroRepeticionesYRirOpcional1792900000008, GuardarEntrenamientoPorEjercicio1792900000009, FinalizarPlanesAlTerminarLaVinculacion1792900000010],
         timezone: 'Z',
         // DATE representa un día de calendario; no debe convertirse a una hora local.
         dateStrings: ['DATE'],

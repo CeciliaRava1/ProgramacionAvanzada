@@ -3,7 +3,7 @@ import { esFechaIso } from './fechas-del-plan.ts';
 import { esDiasPorSemana } from './dias-por-semana.ts';
 import { esDiasDeEntrenamiento } from './dias-de-rutina.ts';
 
-export type EstadoDePlanHistorico = 'vigente' | 'vencido' | 'eliminado';
+export type EstadoDePlanHistorico = 'vigente' | 'vencido' | 'finalizado' | 'eliminado';
 
 export interface RutinaDeHistorial {
   id: number;
@@ -39,9 +39,9 @@ export class ErrorDeHistorial extends Error {
   }
 }
 
-const ESTADOS: readonly string[] = ['vigente', 'vencido', 'eliminado'];
+const ESTADOS: readonly string[] = ['vigente', 'vencido', 'finalizado', 'eliminado'];
 
-const ETIQUETAS_DE_ESTADO: Record<EstadoDePlanHistorico, string> = { vigente: 'Vigente', vencido: 'Vencido', eliminado: 'Eliminado' };
+const ETIQUETAS_DE_ESTADO: Record<EstadoDePlanHistorico, string> = { vigente: 'Vigente', vencido: 'Vencido', finalizado: 'Finalizado (terminó la vinculación)', eliminado: 'Eliminado' };
 
 export function etiquetaDeEstado(estado: EstadoDePlanHistorico): string {
   return ETIQUETAS_DE_ESTADO[estado];

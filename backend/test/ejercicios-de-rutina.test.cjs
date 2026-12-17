@@ -50,7 +50,7 @@ test('agregar, modificar y eliminar ejercicios autoriza la rutina antes de escri
     guardar: async (rutinaId, ejercicioId, validados) => { escrituras++; assert.deepEqual([rutinaId, ejercicioId, validados], [7, 5, datos]); return { id: 1 }; },
     modificar: async () => { escrituras++; return modificable ? { id: 1 } : null; },
     eliminar: async (rutinaId, id) => { escrituras++; assert.deepEqual([rutinaId, id], [7, 1]); return eliminable; },
-  }, { buscarPorId: async () => existeElEjercicio ? { id: 5 } : null }, { listar: async () => rutinasDelPlan });
+  }, { buscarPorId: async () => existeElEjercicio ? { id: 5 } : null }, { listar: async () => rutinasDelPlan, exigirPlanEditable: async () => {} });
   assert.deepEqual(await servicio.listar(1, 2, 3, 7), []);
   assert.deepEqual(await servicio.agregar(1, 2, 3, 7, 5, datos), { id: 1 });
   assert.deepEqual(await servicio.modificar(1, 2, 3, 7, 1, datos), { id: 1 });
