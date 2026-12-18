@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
+import { IdentificadorDeRutaPipe } from '../../comun/pipes/identificador-de-ruta.pipe.js';
 import { RequerirRol, GuardiaDeRol } from '../../usuarios/presentacion/guardia-de-rol.js';
 import { ConsultarEntrenamientos } from '../aplicacion/consultar-entrenamientos.js';
 import { responderErrorDeEntrenamiento } from './responder-error-de-entrenamiento.js';
@@ -13,9 +13,7 @@ export class EntrenamientosDeAlumnoController {
 
   @Get()
   @RequerirRol('entrenador')
-  async listar(@Param('alumnoId') alumnoIdCrudo: string, @Req() peticion: Request) {
-    const alumnoId = leerIdentificadorDeRuta(alumnoIdCrudo);
-
+  async listar(@Param('alumnoId', IdentificadorDeRutaPipe) alumnoId: number, @Req() peticion: Request) {
     try {
       return await this.consulta.paraEntrenador(peticion.session.usuarioId!, alumnoId);
     } catch (error: unknown) {

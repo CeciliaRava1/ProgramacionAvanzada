@@ -83,8 +83,13 @@ test('los casos de uso comprueban el plan autorizado antes de consultar o guarda
 });
 
 test('el controlador valida formato, expone los conflictos como 409 y no expone errores internos', async () => {
+  const { IdentificadorDeRutaPipe } = await import('../dist/comun/pipes/identificador-de-ruta.pipe.js');
+  const { ValidarCuerpoPipe } = await import('../dist/comun/pipes/validar-cuerpo.pipe.js');
+  const { validarDatosDeRutina } = await import('../dist/planes/presentacion/validators/planificacion.validator.js');
   const { RutinasController } = await import('../dist/planes/presentacion/rutinas.controller.js');
   const { RutinaNoEncontradaError, PlanSinDiasElegidosError, PlanConRutinaError, EjerciciosFueraDeDiasError } = await import('../dist/planes/dominio/rutina.js');
+  const idPipe = new IdentificadorDeRutaPipe();
+  const rutinaPipe = new ValidarCuerpoPipe(validarDatosDeRutina);
   const llamadas = [];
   const controlador = new RutinasController({
     crear: async (...argumentos) => { llamadas.push(argumentos); },
@@ -95,26 +100,25 @@ test('el controlador valida formato, expone los conflictos como 409 y no expone 
   });
   const peticion = { session: { usuarioId: 4 } };
   for (const cuerpo of [null, [], {}, { nombre: 3 }, { nombre: 'Rutina', descripcion: 3 }, { nombre: 'Rutina', planId: 9 }]) {
-    assert.throws(() => controlador.crear('2', '3', cuerpo, peticion), (error) => error.getStatus() === 400);
+    assert.throws(() => rutinaPipe.transform(cuerpo), (error) => error.getStatus() === 400);
   }
-  await controlador.crear('2', '3', { nombre: 'Rutina' }, peticion);
-  await controlador.modificar('2', '3', '5', { nombre: 'Rutina', descripcion: null }, peticion);
-  await controlador.ajustarDias('2', '3', '5', peticion);
-  await controlador.eliminar('2', '3', '5', peticion);
+  await controlador.crear(idPipe.transform('2'), idPipe.transform('3'), rutinaPipe.transform({ nombre: 'Rutina' }), peticion);
+  await controlador.modificar(idPipe.transform('2'), idPipe.transform('3'), idPipe.transform('5'), rutinaPipe.transform({ nombre: 'Rutina', descripcion: null }), peticion);
+  await controlador.ajustarDias(idPipe.transform('2'), idPipe.transform('3'), idPipe.transform('5'), peticion);
+  await controlador.eliminar(idPipe.transform('2'), idPipe.transform('3'), idPipe.transform('5'), peticion);
   assert.deepEqual(llamadas, [
     [4, 2, 3, { nombre: 'Rutina', descripcion: undefined }],
     [4, 2, 3, 5, { nombre: 'Rutina', descripcion: null }],
     [4, 2, 3, 5],
     [4, 2, 3, 5],
   ]);
-  assert.throws(() => controlador.listar('2', 'x', peticion), (error) => error.getStatus() === 400);
-  assert.throws(() => controlador.ajustarDias('2', 'x', '5', peticion), (error) => error.getStatus() === 400);
-  await assert.rejects(controlador.listar('2', '3', peticion), (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
-  await assert.rejects(new RutinasController({ listar: async () => { throw new RutinaNoEncontradaError(); } }).listar('2', '3', peticion), (error) => error.getStatus() === 404);
+  assert.throws(() => idPipe.transform('x'), (error) => error.getStatus() === 400);
+  await assert.rejects(controlador.listar(2, 3, peticion), (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
+  await assert.rejects(new RutinasController({ listar: async () => { throw new RutinaNoEncontradaError(); } }).listar(2, 3, peticion), (error) => error.getStatus() === 404);
   for (const error of [new PlanSinDiasElegidosError(), new PlanConRutinaError(), new EjerciciosFueraDeDiasError()]) {
-    await assert.rejects(new RutinasController({ ajustarDias: async () => { throw error; }, crear: async () => { throw error; } }).ajustarDias('2', '3', '5', peticion), (e) => e.getStatus() === 409 && e.message === error.message);
+    await assert.rejects(new RutinasController({ ajustarDias: async () => { throw error; }, crear: async () => { throw error; } }).ajustarDias(2, 3, 5, peticion), (e) => e.getStatus() === 409 && e.message === error.message);
   }
-  await assert.rejects(new RutinasController({ eliminar: async () => { throw new RutinaNoEncontradaError(); } }).eliminar('2', '3', '5', peticion), (error) => error.getStatus() === 404);
+  await assert.rejects(new RutinasController({ eliminar: async () => { throw new RutinaNoEncontradaError(); } }).eliminar(2, 3, 5, peticion), (error) => error.getStatus() === 404);
 });
 
 test('HTTP y MySQL crean, ajustan y eliminan la rutina dentro del plan del alumno', { timeout: 40000 }, async (t) => {

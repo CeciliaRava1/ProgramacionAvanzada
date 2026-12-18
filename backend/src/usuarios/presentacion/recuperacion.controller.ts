@@ -7,13 +7,12 @@ import {
 } from '../aplicacion/recuperar-contrasena.js';
 import { EnlaceDeRecuperacionInvalidoError } from '../dominio/recuperacion-de-contrasena.js';
 
+import { ValidarCuerpoPipe } from '../../comun/pipes/validar-cuerpo.pipe.js';
+import type { RestablecerContrasenaDto, SolicitarRecuperacionDto } from './dto/usuario.dto.js';
+import { validarRestablecerContrasena, validarSolicitarRecuperacion } from './validators/usuario.validator.js';
+
 /** Mismo cuerpo exista o no la cuenta: no permite averiguar qué correos están registrados. */
 const RESPUESTA_NEUTRA = { message: 'Si existe una cuenta con esos datos, te enviamos un correo con el enlace para cambiar la contraseña.' };
-
-function comoObjeto(cuerpo: unknown): Record<string, unknown> {
-  if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo)) throw new BadRequestException('El cuerpo debe ser un objeto JSON.');
-  return cuerpo as Record<string, unknown>;
-}
 
 @Controller('usuarios/recuperacion')
 export class RecuperacionController {
@@ -27,12 +26,7 @@ export class RecuperacionController {
   @Post()
   @HttpCode(202)
   @UseGuards(ThrottlerGuard)
-  async pedir(@Body() cuerpo: unknown) {
-    const entrada = comoObjeto(cuerpo);
-    if (Object.keys(entrada).some((clave) => clave !== 'correo') ||
-        typeof entrada.correo !== 'string' || entrada.correo.trim().length < 1 || [...entrada.correo.trim()].length > 254) {
-      throw new BadRequestException('Ingresá un correo válido.');
-    }
+  async pedir(@Body(new ValidarCuerpoPipe(validarSolicitarRecuperacion)) entrada: SolicitarRecuperacionDto) {
     // No se espera el envío: así la respuesta tarda lo mismo exista o no la cuenta, y un fallo de SMTP no revela nada.
     void this.solicitar.ejecutar(entrada.correo).catch((error: unknown) => {
       this.registro.error('No se pudo enviar el enlace de recuperación.', error instanceof Error ? error.stack : undefined);
@@ -43,13 +37,7 @@ export class RecuperacionController {
   @Post('restablecer')
   @HttpCode(204)
   @UseGuards(ThrottlerGuard)
-  async cambiar(@Body() cuerpo: unknown) {
-    const entrada = comoObjeto(cuerpo);
-    if (Object.keys(entrada).some((clave) => !['token', 'contrasena'].includes(clave)) ||
-        typeof entrada.token !== 'string' || entrada.token.length < 1 || entrada.token.length > 200 ||
-        typeof entrada.contrasena !== 'string') {
-      throw new BadRequestException('Faltan el enlace o la contraseña nueva.');
-    }
+  async cambiar(@Body(new ValidarCuerpoPipe(validarRestablecerContrasena)) entrada: RestablecerContrasenaDto) {
     try {
       await this.restablecer.ejecutar(entrada.token, entrada.contrasena);
     } catch (error: unknown) {

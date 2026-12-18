@@ -72,15 +72,20 @@ test('el estado y la bandeja entregan solo los datos públicos necesarios', asyn
 });
 
 test('el controlador valida identificadores, toma el alumno de la sesión y oculta fallos internos', async () => {
+  const { IdentificadorDeRutaPipe } = await import('../dist/comun/pipes/identificador-de-ruta.pipe.js');
+  const { ValidarCuerpoPipe } = await import('../dist/comun/pipes/validar-cuerpo.pipe.js');
+  const { validarEnviarSolicitudDeEntrenador } = await import('../dist/usuarios/presentacion/validators/usuario.validator.js');
   const { SolicitudesDeEntrenadorController } = await import('../dist/usuarios/presentacion/solicitudes-de-entrenador.controller.js');
+  const idPipe = new IdentificadorDeRutaPipe();
+  const enviarPipe = new ValidarCuerpoPipe(validarEnviarSolicitudDeEntrenador);
   const llamadas = [];
   const controlador = new SolicitudesDeEntrenadorController({ enviar: async (...argumentos) => { llamadas.push(argumentos); return {}; }, actual: async () => { throw new Error('SQL y credenciales'); } });
   for (const cuerpo of [null, [], {}, { profesorId: 2 }, { entrenadorId: '1' }, { entrenadorId: 0 }, { entrenadorId: 1.2 }, { entrenadorId: 2, alumnoId: 8 }, { entrenadorId: 2, estado: 'aceptada' }]) {
-    assert.throws(() => controlador.enviar(cuerpo, { session: { usuarioId: 1 } }), (error) => error.getStatus() === 400);
+    assert.throws(() => enviarPipe.transform(cuerpo), (error) => error.getStatus() === 400);
   }
-  await controlador.enviar({ entrenadorId: 2 }, { session: { usuarioId: 1 } });
+  await controlador.enviar(enviarPipe.transform({ entrenadorId: 2 }), { session: { usuarioId: 1 } });
   assert.deepEqual(llamadas, [[1, 2]]);
-  for (const id of ['x', '-1', '1.2', '4294967296']) assert.throws(() => controlador.aceptar(id, { session: { usuarioId: 2 } }), (error) => error.getStatus() === 400);
+  for (const id of ['x', '-1', '1.2', '4294967296']) assert.throws(() => idPipe.transform(id), (error) => error.getStatus() === 400);
   await assert.rejects(controlador.actual({ session: { usuarioId: 1 } }), (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
 });
 

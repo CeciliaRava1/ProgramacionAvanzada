@@ -8,9 +8,9 @@ import {
 import { MetricasDelGimnasio, type ResumenDeMetricas } from '../aplicacion/metricas-del-gimnasio.js';
 import { DatosDeUsuarioInvalidosError } from '../dominio/usuario.js';
 import { CorreoYaRegistradoError, type RolGestionado } from '../dominio/repositorio-de-usuarios.js';
-import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
+import { IdentificadorDeRutaPipe } from '../../comun/pipes/identificador-de-ruta.pipe.js';
 import { RequerirRol, GuardiaDeRol } from './guardia-de-rol.js';
-import { parsearModificacionDeCuenta } from './modificar-cuenta.request.js';
+import { validarModificacionDeCuenta } from './validators/usuario.validator.js';
 
 const rolesPorTipo: Record<string, RolGestionado> = { alumnos: 'alumno', entrenadores: 'entrenador' };
 
@@ -55,10 +55,9 @@ export class CuentasController {
   @Put(':tipo/:id')
   @UseGuards(GuardiaDeRol)
   @RequerirRol('administrador')
-  async modificar(@Param('tipo') tipo: string, @Param('id') idCrudo: string, @Body() cuerpo: unknown): Promise<ResumenDeCuenta> {
+  async modificar(@Param('tipo') tipo: string, @Param('id', IdentificadorDeRutaPipe) id: number, @Body() cuerpo: unknown): Promise<ResumenDeCuenta> {
     const rol = rolDe(tipo);
-    const id = leerIdentificadorDeRuta(idCrudo);
-    const datos = parsearModificacionDeCuenta(cuerpo, rol);
+    const datos = validarModificacionDeCuenta(cuerpo, rol);
     try {
       return await this.cuentas.modificar(rol, id, datos);
     } catch (error: unknown) {
@@ -70,9 +69,8 @@ export class CuentasController {
   @HttpCode(204)
   @UseGuards(GuardiaDeRol)
   @RequerirRol('administrador')
-  async darDeBaja(@Param('tipo') tipo: string, @Param('id') idCrudo: string): Promise<void> {
+  async darDeBaja(@Param('tipo') tipo: string, @Param('id', IdentificadorDeRutaPipe) id: number): Promise<void> {
     const rol = rolDe(tipo);
-    const id = leerIdentificadorDeRuta(idCrudo);
     try {
       await this.cuentas.darDeBaja(rol, id);
     } catch (error: unknown) {

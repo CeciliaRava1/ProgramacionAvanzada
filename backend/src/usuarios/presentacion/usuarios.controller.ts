@@ -6,7 +6,9 @@ import type { Request } from 'express';
 import { RegistrarUsuario, type UsuarioRegistrado } from '../aplicacion/registrar-usuario.js';
 import { DatosDeUsuarioInvalidosError } from '../dominio/usuario.js';
 import { CorreoYaRegistradoError } from '../dominio/repositorio-de-usuarios.js';
-import { parsearRegistroDeUsuario } from './registrar-usuario.request.js';
+import { ValidarCuerpoPipe } from '../../comun/pipes/validar-cuerpo.pipe.js';
+import type { RegistroDeUsuarioDto } from './dto/usuario.dto.js';
+import { validarRegistroDeUsuario } from './validators/usuario.validator.js';
 import { RequerirRol, GuardiaDeRol } from './guardia-de-rol.js';
 import { ListarEntrenadores } from '../aplicacion/listar-entrenadores.js';
 import { ListarAlumnosAsignados } from '../aplicacion/listar-alumnos-asignados.js';
@@ -22,15 +24,15 @@ export class UsuariosController {
   @Post('alumnos')
   @UseGuards(GuardiaDeRol)
   @RequerirRol('administrador')
-  async registrar(@Body() cuerpo: unknown) {
-    return this.registrarCuenta(cuerpo, 'alumno');
+  async registrar(@Body(new ValidarCuerpoPipe((cuerpo) => validarRegistroDeUsuario(cuerpo, 'alumno'))) entrada: RegistroDeUsuarioDto) {
+    return this.registrarCuenta(entrada, 'alumno');
   }
 
   @Post('entrenadores')
   @UseGuards(GuardiaDeRol)
   @RequerirRol('administrador')
-  async registrarEntrenador(@Body() cuerpo: unknown) {
-    return this.registrarCuenta(cuerpo, 'entrenador');
+  async registrarEntrenador(@Body(new ValidarCuerpoPipe((cuerpo) => validarRegistroDeUsuario(cuerpo, 'entrenador'))) entrada: RegistroDeUsuarioDto) {
+    return this.registrarCuenta(entrada, 'entrenador');
   }
 
   @Get('entrenadores')
@@ -55,8 +57,7 @@ export class UsuariosController {
     }
   }
 
-  private async registrarCuenta(cuerpo: unknown, rol: UsuarioRegistrado['rol']) {
-    const entrada = parsearRegistroDeUsuario(cuerpo, rol);
+  private async registrarCuenta(entrada: RegistroDeUsuarioDto, rol: UsuarioRegistrado['rol']) {
     try {
       return await this.registrarUsuario.ejecutar(entrada, rol);
     } catch (error: unknown) {

@@ -71,7 +71,11 @@ test('agregar, modificar y eliminar ejercicios autoriza la rutina antes de escri
 });
 
 test('el controlador valida las indicaciones, acepta el tipo de medición y no expone errores internos', async () => {
+  const { ValidarCuerpoPipe } = await import('../dist/comun/pipes/validar-cuerpo.pipe.js');
+  const { validarDatosDeEjercicioDeRutina } = await import('../dist/planes/presentacion/validators/planificacion.validator.js');
   const { EjerciciosDeRutinaController } = await import('../dist/planes/presentacion/ejercicios-de-rutina.controller.js');
+  const crearPipe = new ValidarCuerpoPipe((cuerpo) => validarDatosDeEjercicioDeRutina(cuerpo, true));
+  const modificarPipe = new ValidarCuerpoPipe((cuerpo) => validarDatosDeEjercicioDeRutina(cuerpo, false));
   const llamadas = [];
   const controlador = new EjerciciosDeRutinaController({
     agregar: async (...argumentos) => { llamadas.push(argumentos); },
@@ -82,17 +86,17 @@ test('el controlador valida las indicaciones, acepta el tipo de medición y no e
   const peticion = { session: { usuarioId: 4 } }, parametros = { alumnoId: '2', planId: '3', rutinaId: '7' };
   const valido = { ejercicioId: 5, dia: 1, cantidadDeSeries: 3, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 10, descansoEnSegundos: 60, rirRecomendado: 2 };
   for (const cuerpo of [null, [], {}, { ...valido, ejercicioId: 'x' }, { ...valido, cantidadDeSeries: '3' }, { ...valido, pesoRecomendadoKg: '40' }, { ...valido, tipoDeMedicion: 4 }, { ...valido, duracionRecomendadaEnSegundos: '30' }, { ...valido, rutinaId: 9 }]) {
-    assert.throws(() => controlador.agregar(parametros, cuerpo, peticion), (error) => error.getStatus() === 400);
+    assert.throws(() => crearPipe.transform(cuerpo), (error) => error.getStatus() === 400);
   }
-  await controlador.agregar(parametros, { ...valido, tipoDeMedicion: 'duracion', repeticionesRecomendadas: null, duracionRecomendadaEnSegundos: 30 }, peticion);
+  await controlador.agregar(parametros, crearPipe.transform({ ...valido, tipoDeMedicion: 'duracion', repeticionesRecomendadas: null, duracionRecomendadaEnSegundos: 30 }), peticion);
   const modificacion = { dia: 1, cantidadDeSeries: 4, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 8, duracionRecomendadaEnSegundos: null, pesoRecomendadoKg: null, descansoEnSegundos: 60, rirRecomendado: 2 };
-  await controlador.modificar({ ...parametros, id: '8' }, modificacion, peticion);
+  await controlador.modificar({ ...parametros, id: '8' }, modificarPipe.transform(modificacion), peticion);
   await controlador.eliminar({ ...parametros, id: '8' }, peticion);
   assert.deepEqual(llamadas[0].slice(0, 5), [4, 2, 3, 7, 5]);
   assert.deepEqual(llamadas[0][5], { dia: 1, cantidadDeSeries: 3, tipoDeMedicion: 'duracion', repeticionesRecomendadas: null, duracionRecomendadaEnSegundos: 30, pesoRecomendadoKg: null, descansoEnSegundos: 60, rirRecomendado: 2, ejercicioId: 5 });
   assert.deepEqual(llamadas[1], [4, 2, 3, 7, 8, { dia: 1, cantidadDeSeries: 4, tipoDeMedicion: 'repeticiones', repeticionesRecomendadas: 8, duracionRecomendadaEnSegundos: null, pesoRecomendadoKg: null, descansoEnSegundos: 60, rirRecomendado: 2 }]);
   assert.deepEqual(llamadas[2], [4, 2, 3, 7, 8]);
-  assert.throws(() => controlador.modificar({ ...parametros, id: '0' }, valido, peticion), (error) => error.getStatus() === 400);
+  assert.throws(() => controlador.modificar({ ...parametros, id: '0' }, modificarPipe.transform(modificacion), peticion), (error) => error.getStatus() === 400);
   assert.throws(() => controlador.eliminar({ ...parametros, id: '0' }, peticion), (error) => error.getStatus() === 400);
   await assert.rejects(controlador.listar(parametros, peticion), (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
 });
