@@ -102,9 +102,15 @@ test('el entrenador vinculado ve solo los entrenamientos de los planes que creó
   await assert.rejects(servicio.paraEntrenador(1, 2), AccesoAEntrenamientoDenegadoError);
 });
 
-test('el controlador valida la forma del cuerpo y traduce los errores sin exponer detalles internos', async () => {
+test('los pipes, validadores y controlador de entrenamientos validan la forma y traducen los errores sin exponer detalles internos', async () => {
+  const { IdentificadorDeRutaPipe } = await import('../dist/comun/pipes/identificador-de-ruta.pipe.js');
+  const { ValidarCuerpoPipe } = await import('../dist/comun/pipes/validar-cuerpo.pipe.js');
+  const { validarGuardarEjercicioDto, validarDatosDeModificacion } = await import('../dist/entrenamientos/presentacion/validators/entrenamiento.validator.js');
   const { MisEntrenamientosController } = await import('../dist/entrenamientos/presentacion/mis-entrenamientos.controller.js');
   const { RegistroNoDisponibleError, EntrenamientoNoEncontradoError, AccesoAEntrenamientoDenegadoError, DatosDeEntrenamientoInvalidosError } = await import('../dist/entrenamientos/dominio/entrenamiento.js');
+  const idPipe = new IdentificadorDeRutaPipe();
+  const guardarPipe = new ValidarCuerpoPipe(validarGuardarEjercicioDto);
+  const modificarPipe = new ValidarCuerpoPipe(validarDatosDeModificacion);
   const llamadas = [];
   const crear = (falla) => new MisEntrenamientosController(
     { ejecutar: async (...argumentos) => { if (falla) throw falla; llamadas.push(argumentos); } },
@@ -115,18 +121,16 @@ test('el controlador valida la forma del cuerpo y traduce los errores sin expone
   const peticion = { session: { usuarioId: 2 } };
   const serie = { repeticiones: 8, pesoKg: 60, rir: 2 };
   for (const cuerpo of [null, [], {}, { series: {} }, { series: [], otro: 1 }, { series: [{ ...serie, rir: '2' }] }, { series: [{ ...serie, extra: 1 }] }]) {
-    assert.throws(() => controlador.guardarEjercicio('1', '10', cuerpo, peticion), (error) => error.getStatus() === 400, JSON.stringify(cuerpo));
+    assert.throws(() => guardarPipe.transform(cuerpo), (error) => error.getStatus() === 400, JSON.stringify(cuerpo));
   }
-  assert.throws(() => controlador.guardarEjercicio('x', '10', { series: [serie] }, peticion), (error) => error.getStatus() === 400);
-  assert.throws(() => controlador.guardarEjercicio('1', 'x', { series: [serie] }, peticion), (error) => error.getStatus() === 400);
-  await controlador.guardarEjercicio('2', '10', { series: [serie] }, peticion);
-  await controlador.modificar('7', { ejercicios: [{ ejercicioDeEntrenamientoId: 20, series: [{ duracionEnSegundos: 30, rir: 1 }] }] }, peticion);
+  assert.throws(() => idPipe.transform('x'), (error) => error.getStatus() === 400);
+  await controlador.guardarEjercicio(idPipe.transform('2'), idPipe.transform('10'), guardarPipe.transform({ series: [serie] }), peticion);
+  await controlador.modificar(idPipe.transform('7'), modificarPipe.transform({ ejercicios: [{ ejercicioDeEntrenamientoId: 20, series: [{ duracionEnSegundos: 30, rir: 1 }] }] }), peticion);
   assert.deepEqual(llamadas, [
     [2, { dia: 2, ejercicioDeRutinaId: 10, series: [{ repeticiones: 8, duracionEnSegundos: null, pesoKg: 60, rir: 2 }] }],
     [2, 7, { ejercicios: [{ ejercicioDeEntrenamientoId: 20, series: [{ repeticiones: null, duracionEnSegundos: 30, pesoKg: null, rir: 1 }] }] }],
   ]);
-  assert.throws(() => controlador.modificar('x', { ejercicios: [] }, peticion), (error) => error.getStatus() === 400);
-  assert.throws(() => controlador.modificar('7', { dia: 1, ejercicios: [] }, peticion), (error) => error.getStatus() === 400);
+  assert.throws(() => modificarPipe.transform({ dia: 1, ejercicios: [] }), (error) => error.getStatus() === 400);
   const casos = [
     [new RegistroNoDisponibleError('No tenés un plan vigente.'), 409],
     [new EntrenamientoNoEncontradoError(), 404],
@@ -137,7 +141,7 @@ test('el controlador valida la forma del cuerpo y traduce los errores sin expone
   for (const [falla, codigo] of casos) {
     await assert.rejects(crear(falla).listar(peticion), (error) => error.getStatus() === codigo && !JSON.stringify(error.getResponse()).includes('SQL'));
   }
-  await assert.rejects(crear(new DatosDeEntrenamientoInvalidosError({ dia: 'Elegí un día entre 1 y 3.' })).guardarEjercicio('9', '10', { series: [serie] }, peticion),
+  await assert.rejects(crear(new DatosDeEntrenamientoInvalidosError({ dia: 'Elegí un día entre 1 y 3.' })).guardarEjercicio(9, 10, guardarPipe.transform({ series: [serie] }), peticion),
     (error) => error.getStatus() === 400 && error.getResponse().erroresDeCampo.dia === 'Elegí un día entre 1 y 3.');
 });
 
@@ -308,9 +312,11 @@ test('las métricas del alumno usan todos sus entrenamientos; las del entrenador
 });
 
 test('los controladores de métricas validan el identificador y traducen los errores', async () => {
+  const { IdentificadorDeRutaPipe } = await import('../dist/comun/pipes/identificador-de-ruta.pipe.js');
   const { MisMetricasController } = await import('../dist/entrenamientos/presentacion/mis-metricas.controller.js');
   const { MetricasDeAlumnoController } = await import('../dist/entrenamientos/presentacion/metricas-de-alumno.controller.js');
   const { AccesoAEntrenamientoDenegadoError } = await import('../dist/entrenamientos/dominio/entrenamiento.js');
+  const idPipe = new IdentificadorDeRutaPipe();
   const vacias = { hayDatos: false };
   const llamadas = [];
   const consulta = (falla) => ({
@@ -319,10 +325,10 @@ test('los controladores de métricas validan el identificador y traducen los err
   });
   const peticion = { session: { usuarioId: 1 } };
   assert.equal(await new MisMetricasController(consulta()).consultar(peticion), vacias);
-  assert.equal(await new MetricasDeAlumnoController(consulta()).consultar('2', peticion), vacias);
+  assert.equal(await new MetricasDeAlumnoController(consulta()).consultar(idPipe.transform('2'), peticion), vacias);
   assert.deepEqual(llamadas, [['alumno', 1], ['entrenador', 1, 2]]);
-  await assert.rejects(new MetricasDeAlumnoController(consulta()).consultar('x', peticion), (error) => error.getStatus() === 400);
-  await assert.rejects(new MetricasDeAlumnoController(consulta(new AccesoAEntrenamientoDenegadoError('Sin permiso'))).consultar('2', peticion), (error) => error.getStatus() === 403);
+  assert.throws(() => idPipe.transform('x'), (error) => error.getStatus() === 400);
+  await assert.rejects(new MetricasDeAlumnoController(consulta(new AccesoAEntrenamientoDenegadoError('Sin permiso'))).consultar(2, peticion), (error) => error.getStatus() === 403);
   await assert.rejects(new MisMetricasController(consulta(new Error('SQL privado'))).consultar(peticion),
     (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
 });

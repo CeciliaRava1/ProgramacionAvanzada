@@ -88,15 +88,17 @@ test('la entrada HTTP de modificación acepta solo los campos permitidos para ca
 });
 
 test('el controlador valida el tipo de cuenta y el identificador y oculta fallos internos', async () => {
+  const { IdentificadorDeRutaPipe } = await import('../dist/comun/pipes/identificador-de-ruta.pipe.js');
   const { CuentasController } = await import('../dist/usuarios/presentacion/cuentas.controller.js');
+  const idPipe = new IdentificadorDeRutaPipe();
   const fallo = async () => { throw new Error('SQL y credenciales'); };
   const controlador = new CuentasController({ listar: fallo, modificar: fallo, darDeBaja: fallo });
   await assert.rejects(controlador.listar('administradores'), (error) => error.getStatus() === 404);
-  await assert.rejects(controlador.modificar('teachers', '1', datosValidos), (error) => error.getStatus() === 404);
+  await assert.rejects(controlador.modificar('teachers', 1, datosValidos), (error) => error.getStatus() === 404);
   for (const id of ['x', '0', '-1', '1.5', '4294967296']) {
-    await assert.rejects(controlador.darDeBaja('alumnos', id), (error) => error.getStatus() === 400);
+    assert.throws(() => idPipe.transform(id), (error) => error.getStatus() === 400);
   }
-  for (const accion of [() => controlador.listar('alumnos'), () => controlador.modificar('alumnos', '1', datosValidos), () => controlador.darDeBaja('alumnos', '1')]) {
+  for (const accion of [() => controlador.listar('alumnos'), () => controlador.modificar('alumnos', 1, datosValidos), () => controlador.darDeBaja('alumnos', idPipe.transform('1'))]) {
     await assert.rejects(accion(), (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
   }
 });

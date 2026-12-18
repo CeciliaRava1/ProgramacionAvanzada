@@ -132,9 +132,14 @@ test('RN-16: un plan vencido no se edita (ni sus rutinas ni ejercicios), pero se
 });
 
 test('el controlador valida formato, ignora identidades externas y no expone errores internos', async () => {
+  const { IdentificadorDeRutaPipe } = await import('../dist/comun/pipes/identificador-de-ruta.pipe.js');
+  const { ValidarCuerpoPipe } = await import('../dist/comun/pipes/validar-cuerpo.pipe.js');
+  const { validarDatosDePlan } = await import('../dist/planes/presentacion/validators/planificacion.validator.js');
   const { PlanesController } = await import('../dist/planes/presentacion/planes.controller.js');
   const { DatosDePlanInvalidosError, PlanYaExisteError, PlanNoEncontradoError } = await import('../dist/planes/dominio/plan-de-entrenamiento.js');
   const { AccesoAPlanDenegadoError } = await import('../dist/planes/aplicacion/gestionar-planes.js');
+  const idPipe = new IdentificadorDeRutaPipe();
+  const planPipe = new ValidarCuerpoPipe(validarDatosDePlan);
   const llamadas = [];
   const controlador = new PlanesController({
     crear: async (...argumentos) => { llamadas.push(argumentos); },
@@ -143,19 +148,17 @@ test('el controlador valida formato, ignora identidades externas y no expone err
     listar: async () => { throw new Error('SQL y credenciales'); },
   });
   const peticion = { session: { usuarioId: 4 }, query: { entrenadorId: 9 } };
-  for (const id of ['x', '-1', '0', '1.2', '4294967296']) assert.throws(() => controlador.listar(id, peticion), (error) => error.getStatus() === 400);
+  for (const id of ['x', '-1', '0', '1.2', '4294967296']) assert.throws(() => idPipe.transform(id), (error) => error.getStatus() === 400);
   for (const cuerpo of [null, [], {}, { nombre: 2, objetivo: 'Salud' }, { nombre: 'Plan', objetivo: null }, { nombre: 'Plan', objetivo: 'Salud', entrenadorId: 9 }]) {
-    assert.throws(() => controlador.crear('2', cuerpo, peticion), (error) => error.getStatus() === 400);
+    assert.throws(() => planPipe.transform(cuerpo), (error) => error.getStatus() === 400);
   }
-  await controlador.crear('2', { nombre: 'Plan', objetivo: 'Salud' }, peticion);
-  await controlador.modificar('2', '3', { nombre: 'Plan', objetivo: 'Salud' }, peticion);
-  await controlador.eliminar('2', '3', peticion);
+  await controlador.crear(idPipe.transform('2'), planPipe.transform({ nombre: 'Plan', objetivo: 'Salud' }), peticion);
+  await controlador.modificar(idPipe.transform('2'), idPipe.transform('3'), planPipe.transform({ nombre: 'Plan', objetivo: 'Salud' }), peticion);
+  await controlador.eliminar(idPipe.transform('2'), idPipe.transform('3'), peticion);
   assert.deepEqual(llamadas, [[4, 2, { nombre: 'Plan', objetivo: 'Salud' }], [4, 2, 3, { nombre: 'Plan', objetivo: 'Salud' }], [4, 2, 3]]);
-  assert.throws(() => controlador.modificar('2', 'x', { nombre: 'Plan', objetivo: 'Salud' }, peticion), (error) => error.getStatus() === 400);
-  assert.throws(() => controlador.eliminar('0', '3', peticion), (error) => error.getStatus() === 400);
-  await assert.rejects(controlador.listar('2', peticion), (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
+  await assert.rejects(controlador.listar(2, peticion), (error) => error.getStatus() === 500 && !JSON.stringify(error.getResponse()).includes('SQL'));
   for (const [falla, codigo] of [[new AccesoAPlanDenegadoError('Sin permiso'), 403], [new DatosDePlanInvalidosError({ nombre: 'Inválido' }), 400], [new PlanYaExisteError(), 409], [new PlanNoEncontradoError(), 404]]) {
-    await assert.rejects(new PlanesController({ listar: async () => { throw falla; } }).listar('2', peticion), (error) => error.getStatus() === codigo);
+    await assert.rejects(new PlanesController({ listar: async () => { throw falla; } }).listar(2, peticion), (error) => error.getStatus() === codigo);
   }
 });
 
