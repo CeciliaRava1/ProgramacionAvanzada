@@ -8,8 +8,10 @@ import { CredencialesInvalidasError, IniciarSesion, usuarioDeSesion } from '../a
 import { CambiarContrasena, CuentaNoDisponibleError } from '../aplicacion/cambiar-contrasena.js';
 import { RepositorioDeUsuarios } from '../dominio/repositorio-de-usuarios.js';
 import { DatosDeUsuarioInvalidosError } from '../dominio/usuario.js';
+import { ValidarCuerpoPipe } from '../../comun/pipes/validar-cuerpo.pipe.js';
+import type { CambioDeContrasenaDto, InicioDeSesionDto } from './dto/usuario.dto.js';
+import { validarCambioDeContrasena, validarInicioDeSesion } from './validators/usuario.validator.js';
 import { NOMBRE_DE_COOKIE_DE_SESION, RUTA_DE_COOKIE_DE_SESION } from './middleware-de-sesion.js';
-import { parsearCambioDeContrasena } from './cambiar-contrasena.request.js';
 
 @Controller('usuarios/sesion')
 export class SesionController {
@@ -22,14 +24,7 @@ export class SesionController {
   @Post()
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  async crear(@Body() cuerpo: unknown, @Req() peticion: Request) {
-    if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo)) throw new BadRequestException('Ingresá correo y contraseña.');
-    const entrada = cuerpo as Record<string, unknown>;
-    if (Object.keys(entrada).some((clave) => !['correo', 'contrasena'].includes(clave)) ||
-        typeof entrada.correo !== 'string' || entrada.correo.trim().length < 1 || [...entrada.correo.trim()].length > 254 ||
-        typeof entrada.contrasena !== 'string' || entrada.contrasena.length < 1 || [...entrada.contrasena].length > 128) {
-      throw new BadRequestException('Ingresá un correo y una contraseña válidos.');
-    }
+  async crear(@Body(new ValidarCuerpoPipe(validarInicioDeSesion)) entrada: InicioDeSesionDto, @Req() peticion: Request) {
     try {
       const usuario = await this.iniciarSesion.ejecutar(entrada.correo, entrada.contrasena);
       // Renovar el identificador evita conservar una sesión anterior al autenticarse.
@@ -59,10 +54,12 @@ export class SesionController {
   @Post('contrasena')
   @HttpCode(204)
   @UseGuards(ThrottlerGuard)
-  async cambiarContrasenaActual(@Body() cuerpo: unknown, @Req() peticion: Request) {
+  async cambiarContrasenaActual(
+    @Body(new ValidarCuerpoPipe(validarCambioDeContrasena)) entrada: CambioDeContrasenaDto,
+    @Req() peticion: Request,
+  ) {
     const id = peticion.session.usuarioId;
     if (!Number.isSafeInteger(id) || !id) throw new UnauthorizedException('No hay una sesión activa.');
-    const entrada = parsearCambioDeContrasena(cuerpo);
     try {
       await this.cambiarContrasena.ejecutar(id, entrada.contrasenaActual, entrada.contrasenaNueva);
     } catch (error: unknown) {

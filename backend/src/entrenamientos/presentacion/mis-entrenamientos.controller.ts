@@ -1,11 +1,13 @@
 import { Body, Controller, Get, Inject, Param, Put, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
+import { IdentificadorDeRutaPipe } from '../../comun/pipes/identificador-de-ruta.pipe.js';
+import { ValidarCuerpoPipe } from '../../comun/pipes/validar-cuerpo.pipe.js';
 import { RequerirRol, GuardiaDeRol } from '../../usuarios/presentacion/guardia-de-rol.js';
 import { ConsultarEntrenamientos } from '../aplicacion/consultar-entrenamientos.js';
 import { ModificarEntrenamiento } from '../aplicacion/modificar-entrenamiento.js';
 import { GuardarEjercicioDelEntrenamiento } from '../aplicacion/guardar-ejercicio-del-entrenamiento.js';
-import { leerDatosDeModificacion, leerSeriesDeEjercicio } from './entrenamiento.request.js';
+import type { GuardarEjercicioDto, ModificarEntrenamientoDto } from './dto/entrenamiento.dto.js';
+import { validarDatosDeModificacion, validarGuardarEjercicioDto } from './validators/entrenamiento.validator.js';
 import { responderErrorDeEntrenamiento } from './responder-error-de-entrenamiento.js';
 
 /** Entrenamientos del alumno en sesión. No hay ruta para eliminarlos (RN-12). */
@@ -29,25 +31,21 @@ export class MisEntrenamientosController {
   @Put('dia/:dia/ejercicios/:ejercicioDeRutinaId')
   @RequerirRol('alumno')
   guardarEjercicio(
-    @Param('dia') diaCrudo: string,
-    @Param('ejercicioDeRutinaId') ejercicioCrudo: string,
-    @Body() cuerpo: unknown,
+    @Param('dia', IdentificadorDeRutaPipe) dia: number,
+    @Param('ejercicioDeRutinaId', IdentificadorDeRutaPipe) ejercicioDeRutinaId: number,
+    @Body(new ValidarCuerpoPipe(validarGuardarEjercicioDto)) datos: GuardarEjercicioDto,
     @Req() peticion: Request,
   ) {
-    // El rango del día se valida en el dominio contra la rutina, para responder con erroresDeCampo.dia.
-    const dia = leerIdentificadorDeRuta(diaCrudo);
-    const ejercicioDeRutinaId = leerIdentificadorDeRuta(ejercicioCrudo);
-    const series = leerSeriesDeEjercicio(cuerpo);
-
-    return this.ejecutar(() => this.guardado.ejecutar(peticion.session.usuarioId!, { dia, ejercicioDeRutinaId, series }));
+    return this.ejecutar(() => this.guardado.ejecutar(peticion.session.usuarioId!, { dia, ejercicioDeRutinaId, series: datos.series }));
   }
 
   @Put(':id')
   @RequerirRol('alumno')
-  modificar(@Param('id') idCrudo: string, @Body() cuerpo: unknown, @Req() peticion: Request) {
-    const id = leerIdentificadorDeRuta(idCrudo);
-    const datos = leerDatosDeModificacion(cuerpo);
-
+  modificar(
+    @Param('id', IdentificadorDeRutaPipe) id: number,
+    @Body(new ValidarCuerpoPipe(validarDatosDeModificacion)) datos: ModificarEntrenamientoDto,
+    @Req() peticion: Request,
+  ) {
     return this.ejecutar(() => this.modificacion.ejecutar(peticion.session.usuarioId!, id, datos));
   }
 

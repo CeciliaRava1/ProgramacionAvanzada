@@ -3,20 +3,15 @@ import {
   Param, Put, Req, UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { leerIdentificadorDeRuta } from '../../comun/identificador-de-ruta.js';
+import { IdentificadorDeRutaPipe } from '../../comun/pipes/identificador-de-ruta.pipe.js';
+import { ValidarCuerpoPipe } from '../../comun/pipes/validar-cuerpo.pipe.js';
 import { RequerirRol, GuardiaDeRol } from '../../usuarios/presentacion/guardia-de-rol.js';
 import { AjustarPlanificacionDelAlumno } from '../aplicacion/ajustar-planificacion-del-alumno.js';
 import { PlanificacionDelAlumno } from '../aplicacion/planificacion-del-alumno.js';
 import { DatosDePlanInvalidosError, FechaDeInicioBloqueadaError, PlanVigenteNoEncontradoError } from '../dominio/plan-de-entrenamiento.js';
 import { RutinaNoEncontradaError } from '../dominio/rutina.js';
-
-/** Lee un cuerpo con un único campo; el valor se valida después en el dominio para responder con erroresDeCampo. */
-function leerCampoUnico(cuerpo: unknown, campo: string, mensaje: string): unknown {
-  if (typeof cuerpo !== 'object' || cuerpo === null || Array.isArray(cuerpo) || Object.keys(cuerpo).some((clave) => clave !== campo)) {
-    throw new BadRequestException(mensaje);
-  }
-  return (cuerpo as Record<string, unknown>)[campo];
-}
+import type { DiasPorSemanaDto, FechaDeInicioDto } from './dto/planificacion.dto.js';
+import { validarDiasPorSemanaDto, validarFechaDeInicioDto } from './validators/planificacion.validator.js';
 
 @Controller('usuarios/mi-planificacion')
 @UseGuards(GuardiaDeRol)
@@ -40,33 +35,33 @@ export class PlanificacionDelAlumnoController {
 
   @Get('historial/rutinas/:rutinaId')
   @RequerirRol('alumno')
-  obtenerRutinaDelHistorial(@Param('rutinaId') rutinaIdCrudo: string, @Req() peticion: Request) {
-    const rutinaId = leerIdentificadorDeRuta(rutinaIdCrudo);
-
+  obtenerRutinaDelHistorial(@Param('rutinaId', IdentificadorDeRutaPipe) rutinaId: number, @Req() peticion: Request) {
     return this.ejecutar(() => this.planificacion.obtenerRutinaDelHistorial(peticion.session.usuarioId!, rutinaId));
   }
 
   @Put('fecha-de-inicio')
   @HttpCode(204)
   @RequerirRol('alumno')
-  definirFechaDeInicio(@Body() cuerpo: unknown, @Req() peticion: Request) {
-    const fecha = leerCampoUnico(cuerpo, 'fechaDeInicio', 'Indicá la fecha de inicio del plan.');
-    return this.ejecutar(() => this.ajustes.definirFechaDeInicio(peticion.session.usuarioId!, fecha));
+  definirFechaDeInicio(
+    @Body(new ValidarCuerpoPipe(validarFechaDeInicioDto)) datos: FechaDeInicioDto,
+    @Req() peticion: Request,
+  ) {
+    return this.ejecutar(() => this.ajustes.definirFechaDeInicio(peticion.session.usuarioId!, datos.fechaDeInicio));
   }
 
   @Put('dias-por-semana')
   @HttpCode(204)
   @RequerirRol('alumno')
-  definirDiasPorSemana(@Body() cuerpo: unknown, @Req() peticion: Request) {
-    const dias = leerCampoUnico(cuerpo, 'diasPorSemana', 'Indicá los días por semana de tu rutina.');
-    return this.ejecutar(() => this.ajustes.definirDiasPorSemana(peticion.session.usuarioId!, dias));
+  definirDiasPorSemana(
+    @Body(new ValidarCuerpoPipe(validarDiasPorSemanaDto)) datos: DiasPorSemanaDto,
+    @Req() peticion: Request,
+  ) {
+    return this.ejecutar(() => this.ajustes.definirDiasPorSemana(peticion.session.usuarioId!, datos.diasPorSemana));
   }
 
   @Get('rutinas/:rutinaId')
   @RequerirRol('alumno')
-  obtenerRutina(@Param('rutinaId') rutinaIdCrudo: string, @Req() peticion: Request) {
-    const rutinaId = leerIdentificadorDeRuta(rutinaIdCrudo);
-
+  obtenerRutina(@Param('rutinaId', IdentificadorDeRutaPipe) rutinaId: number, @Req() peticion: Request) {
     return this.ejecutar(() => this.planificacion.obtenerRutina(peticion.session.usuarioId!, rutinaId));
   }
 
